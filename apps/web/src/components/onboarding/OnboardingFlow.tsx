@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation"
 import { AnimatePresence, motion } from "framer-motion"
 import { Check, ChevronLeft, ChevronRight, Moon, Search, Sparkles, Sun } from "lucide-react"
 import GradualBlur from "@/components/ui/GradualBlur"
+import { useAuth } from "@/hooks/useAuth"
+import { completeUserOnboarding } from "@/lib/userProfile"
 
 const IMG_BASE = "https://kedhar-components.pages.dev/easel-showcase-template/"
 const pic = (k: string) => `${IMG_BASE}${k}.webp`
@@ -553,25 +555,38 @@ export default function OnboardingFlow() {
 
   const totalSteps = 5
 
+  const { user, refreshProfile } = useAuth()
+
+  const finishOnboarding = async () => {
+    const allPlatforms = [...connectedMusic, ...selectedWatch, ...selectedRead]
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(
+        "mediagraph_onboarding_v1",
+        JSON.stringify({
+          goals: selectedGoals,
+          musicPlatforms: connectedMusic,
+          watchPlatforms: selectedWatch,
+          readPlatforms: selectedRead,
+          seedIds: selectedSeedIds,
+          completedAt: Date.now(),
+        }),
+      )
+    }
+    if (user) {
+      await completeUserOnboarding(user.uid, {
+        connectedPlatforms: allPlatforms,
+      })
+      await refreshProfile()
+    }
+    router.replace("/dashboard")
+  }
+
   const goNext = () => {
     if (step < totalSteps - 1) {
       setDirection(1)
       setStep((s) => s + 1)
     } else {
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(
-          "mediagraph_onboarding_v1",
-          JSON.stringify({
-            goals: selectedGoals,
-            musicPlatforms: connectedMusic,
-            watchPlatforms: selectedWatch,
-            readPlatforms: selectedRead,
-            seedIds: selectedSeedIds,
-            completedAt: Date.now(),
-          }),
-        )
-      }
-      router.push("/dashboard")
+      void finishOnboarding()
     }
   }
 
@@ -625,7 +640,7 @@ export default function OnboardingFlow() {
       <div className="w-full max-w-5xl mx-auto flex items-center justify-end gap-3">
         <button
           type="button"
-          onClick={() => router.push("/dashboard")}
+          onClick={() => void finishOnboarding()}
           className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
         >
           Skip for now
@@ -732,7 +747,7 @@ export default function OnboardingFlow() {
                       key={platform.id}
                       type="button"
                       onClick={() => handleToggleMusicConnect(platform)}
-                      className={`group relative h-56 overflow-hidden rounded-2xl text-left transition-all duration-300 cursor-pointer border-2 ${
+                      className={`group relative h-68 overflow-hidden rounded-2xl text-left transition-all duration-300 cursor-pointer border-2 ${
                         isConnected
                           ? "border-foreground ring-2 ring-foreground/20 shadow-md"
                           : "border-transparent hover:border-foreground/40"
@@ -828,7 +843,7 @@ export default function OnboardingFlow() {
                           prev.includes(svc.id) ? prev.filter((x) => x !== svc.id) : [...prev, svc.id],
                         )
                       }
-                      className={`group relative h-52 overflow-hidden rounded-2xl text-left transition-all duration-300 cursor-pointer border-2 ${
+                      className={`group relative h-68 overflow-hidden rounded-2xl text-left transition-all duration-300 cursor-pointer border-2 ${
                         isSelected
                           ? "border-foreground ring-2 ring-foreground/20 shadow-md"
                           : "border-transparent hover:border-foreground/40"
@@ -886,7 +901,7 @@ export default function OnboardingFlow() {
                           prev.includes(svc.id) ? prev.filter((x) => x !== svc.id) : [...prev, svc.id],
                         )
                       }
-                      className={`group relative h-52 overflow-hidden rounded-2xl text-left transition-all duration-300 cursor-pointer border-2 ${
+                      className={`group relative h-68 overflow-hidden rounded-2xl text-left transition-all duration-300 cursor-pointer border-2 ${
                         isSelected
                           ? "border-foreground ring-2 ring-foreground/20 shadow-md"
                           : "border-transparent hover:border-foreground/40"

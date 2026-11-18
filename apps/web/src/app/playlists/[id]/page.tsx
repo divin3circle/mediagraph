@@ -18,6 +18,7 @@ import {
   Users,
 } from "lucide-react"
 import { NotchNav, type NotchItemData } from "@/components/ui/adaptive-notch-navigation-bar"
+import RequireAuth from "@/components/auth/RequireAuth"
 import GradualBlur from "@/components/ui/GradualBlur"
 import SwipeRow from "@/components/ui/SwipeRow"
 import type { VaultPlaylist } from "@/components/dashboard/VaultView"
@@ -144,6 +145,7 @@ export default function PlaylistDetailPage() {
   )
 
   return (
+    <RequireAuth requireOnboarding>
     <NotchNav
       mode="viewport"
       items={NAV_ITEMS}
@@ -266,5 +268,6 @@ export default function PlaylistDetailPage() {
         )}
       </div>
     </NotchNav>
+    </RequireAuth>
   )
 }

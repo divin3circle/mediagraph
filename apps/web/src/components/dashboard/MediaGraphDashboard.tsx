@@ -4,7 +4,6 @@ import React, { useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { AnimatePresence, motion } from "framer-motion"
-import { signOut } from "firebase/auth"
 import {
   ArrowUpRight,
   Bookmark,
@@ -27,11 +26,12 @@ import {
   Users,
 } from "lucide-react"
 import { SEED_LIBRARY_ITEMS } from "@media-graph/shared"
-import { getFirebaseServices } from "@/lib/firebase"
 import { NotchNav, type NotchItemData } from "@/components/ui/adaptive-notch-navigation-bar"
 import GlideSelect from "@/components/ui/GlideSelect"
 import { useThemeMode } from "@/hooks/useThemeMode"
 import { useAppConfig } from "@/hooks/useAppConfig"
+import { useAuth } from "@/hooks/useAuth"
+import { updateUserProfile } from "@/lib/userProfile"
 import { STORAGE_KEYS, writeStorageJson } from "@/lib/storage"
 import { FOR_YOU_ITEMS, type ForYouRecommendation } from "@/mock/forYouData"
 import VaultView from "./VaultView"
@@ -51,6 +51,7 @@ const DASHBOARD_NOTCH_ITEMS: NotchItemData[] = [
 
 export default function MediaGraphDashboard() {
   const router = useRouter()
+  const { user, profile, signOut } = useAuth()
   const { isDark: dark, toggleTheme } = useThemeMode()
   const { config, updateConfig, resetWorkspace } = useAppConfig()
   const [activeNavId, setActiveNavId] = useState<string>("foryou")
@@ -149,13 +150,8 @@ export default function MediaGraphDashboard() {
     } else if (action === "pricing") {
       router.push("/pricing")
     } else if (action === "signout") {
-      try {
-        const { auth } = getFirebaseServices()
-        if (auth) await signOut(auth)
-      } catch {
-        // Ignore if auth is not configured
-      }
-      router.push("/signin")
+      await signOut()
+      router.replace("/signin")
     }
   }
 
@@ -184,8 +180,8 @@ export default function MediaGraphDashboard() {
         accentColor="#10b981"
         triggerContent={<User className="size-3.5" />}
         options={[
-          { value: "settings", label: "Account Settings", tag: "Prefs" },
-          { value: "pricing", label: "Pricing & Plan", tag: "Pro" },
+          { value: "settings", label: "Account Settings", tag: profile?.displayName?.split(" ")[0] || "Prefs" },
+          { value: "pricing", label: "Pricing & Plan", tag: profile?.plan === "pro" ? "Pro" : "Free" },
           { value: "signout", label: "Sign Out" },
         ]}
         onChange={handleProfileAction}
@@ -685,7 +681,10 @@ export default function MediaGraphDashboard() {
           open={settingsOpen}
           onClose={() => setSettingsOpen(false)}
           config={config}
-          onUpdateConfig={updateConfig}
+          onUpdateConfig={(patch) => {
+            updateConfig(patch)
+            if (user) void updateUserProfile(user.uid, patch)
+          }}
           onClearAllData={() => {
             resetWorkspace()
             writeStorageJson(STORAGE_KEYS.LIBRARY, [])

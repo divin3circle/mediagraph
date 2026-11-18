@@ -1,16 +1,24 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { SignInPage } from "@/components/ui/sign-in";
 import { HERO_AUTH_IMAGE, mediaGraphTestimonials } from "@/components/ui/sign-in-demo";
 import { resetUserPassword, signInWithEmail, signInWithGoogleAccount } from "@/lib/firebase";
+import { ensureUserProfile } from "@/lib/userProfile";
+import { useAuth } from "@/hooks/useAuth";
 
 export default function SignInRoutePage() {
   const router = useRouter();
+  const { user, profile, loading: authLoading } = useAuth();
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (authLoading || !user || !profile) return;
+    router.replace(profile.onboardingCompleted ? "/dashboard" : "/onboarding");
+  }, [authLoading, user, profile, router]);
 
   const handleSignIn = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -28,10 +36,13 @@ export default function SignInRoutePage() {
 
     setLoading(true);
     try {
-      await signInWithEmail(email, password);
-      router.push("/onboarding");
+      const sessionUser = await signInWithEmail(email, password);
+      const userProfile = await ensureUserProfile(sessionUser);
+      router.replace(userProfile.onboardingCompleted ? "/dashboard" : "/onboarding");
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Unable to sign in. Please check your credentials.");
+      setErrorMessage(
+        err instanceof Error ? err.message : "Unable to sign in. Please check your credentials.",
+      );
     } finally {
       setLoading(false);
     }
@@ -42,10 +53,13 @@ export default function SignInRoutePage() {
     setStatusMessage(null);
     setLoading(true);
     try {
-      await signInWithGoogleAccount();
-      router.push("/onboarding");
+      const sessionUser = await signInWithGoogleAccount();
+      const userProfile = await ensureUserProfile(sessionUser);
+      router.replace(userProfile.onboardingCompleted ? "/dashboard" : "/onboarding");
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Google Sign-In could not be completed.");
+      setErrorMessage(
+        err instanceof Error ? err.message : "Google Sign-In could not be completed.",
+      );
     } finally {
       setLoading(false);
     }
@@ -64,7 +78,9 @@ export default function SignInRoutePage() {
       await resetUserPassword(email);
       setStatusMessage(`Password reset instructions sent to ${email}.`);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Could not send password reset email.");
+      setErrorMessage(
+        err instanceof Error ? err.message : "Could not send password reset email.",
+      );
     }
   };
 

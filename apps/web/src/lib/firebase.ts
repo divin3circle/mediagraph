@@ -2,13 +2,13 @@ import { getApps, initializeApp, type FirebaseApp } from "firebase/app"
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check"
 import {
   getAuth,
-  signInAnonymously,
   GoogleAuthProvider,
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
   updateProfile,
+  signOut as firebaseSignOut,
   type Auth,
 } from "firebase/auth"
 import {
@@ -33,6 +33,35 @@ const firebaseConfig = {
 export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId,
 )
+
+export interface AuthSessionUser {
+  uid: string
+  email: string | null
+  displayName: string
+  photoURL?: string | null
+}
+
+const LOCAL_AUTH_KEY = "mediagraph_local_auth_v1"
+
+function setLocalAuthSession(user: AuthSessionUser | null) {
+  if (typeof window === "undefined") return
+  if (user) {
+    window.localStorage.setItem(LOCAL_AUTH_KEY, JSON.stringify(user))
+  } else {
+    window.localStorage.removeItem(LOCAL_AUTH_KEY)
+  }
+  window.dispatchEvent(new Event("mediagraph-auth-change"))
+}
+
+export function getLocalAuthSession(): AuthSessionUser | null {
+  if (typeof window === "undefined") return null
+  try {
+    const raw = window.localStorage.getItem(LOCAL_AUTH_KEY)
+    return raw ? (JSON.parse(raw) as AuthSessionUser) : null
+  } catch {
+    return null
+  }
+}
 
 let appInstance: FirebaseApp | null = null
 let dbInstance: Firestore | null = null
@@ -118,50 +147,64 @@ export function getFirebaseServices(): {
   }
 }
 
-export async function signInGuestJudge() {
+export async function signInWithGoogleAccount(): Promise<AuthSessionUser> {
   const { auth } = getFirebaseServices()
   if (!auth) {
-    return { uid: "local-guest", displayName: "Guest Curator", isAnonymous: true }
-  }
-  const cred = await signInAnonymously(auth)
-  return {
-    uid: cred.user.uid,
-    displayName: "Guest Curator",
-    isAnonymous: cred.user.isAnonymous,
-  }
-}
-
-export async function signInWithGoogleAccount() {
-  const { auth } = getFirebaseServices()
-  if (!auth) {
-    return { uid: "curator-local-user", displayName: "Solo Curator", isAnonymous: false }
+    const localUser: AuthSessionUser = {
+      uid: "local-google-curator",
+      email: "curator@mediagraph.app",
+      displayName: "Curator",
+      photoURL: null,
+    }
+    setLocalAuthSession(localUser)
+    return localUser
   }
   const provider = new GoogleAuthProvider()
   const cred = await signInWithPopup(auth, provider)
   return {
     uid: cred.user.uid,
-    displayName: cred.user.displayName ?? "Curator",
-    isAnonymous: false,
+    email: cred.user.email,
+    displayName: cred.user.displayName ?? cred.user.email?.split("@")[0] ?? "Curator",
+    photoURL: cred.user.photoURL,
   }
 }
 
-export async function signInWithEmail(email: string, password: string) {
+export async function signInWithEmail(email: string, password: string): Promise<AuthSessionUser> {
   const { auth } = getFirebaseServices()
   if (!auth) {
-    return { uid: "local-" + email, displayName: email.split("@")[0], email }
+    const localUser: AuthSessionUser = {
+      uid: `local-${email.toLowerCase()}`,
+      email,
+      displayName: email.split("@")[0] || "Curator",
+      photoURL: null,
+    }
+    setLocalAuthSession(localUser)
+    return localUser
   }
   const cred = await signInWithEmailAndPassword(auth, email, password)
   return {
     uid: cred.user.uid,
-    displayName: cred.user.displayName ?? email.split("@")[0],
     email: cred.user.email,
+    displayName: cred.user.displayName ?? email.split("@")[0] ?? "Curator",
+    photoURL: cred.user.photoURL,
   }
 }
 
-export async function registerWithEmail(email: string, password: string, displayName?: string) {
+export async function registerWithEmail(
+  email: string,
+  password: string,
+  displayName?: string,
+): Promise<AuthSessionUser> {
   const { auth } = getFirebaseServices()
   if (!auth) {
-    return { uid: "local-" + email, displayName: displayName || email.split("@")[0], email }
+    const localUser: AuthSessionUser = {
+      uid: `local-${email.toLowerCase()}`,
+      email,
+      displayName: displayName || email.split("@")[0] || "Curator",
+      photoURL: null,
+    }
+    setLocalAuthSession(localUser)
+    return localUser
   }
   const cred = await createUserWithEmailAndPassword(auth, email, password)
   if (displayName) {
@@ -169,8 +212,9 @@ export async function registerWithEmail(email: string, password: string, display
   }
   return {
     uid: cred.user.uid,
-    displayName: displayName || cred.user.displayName || email.split("@")[0],
     email: cred.user.email,
+    displayName: displayName || cred.user.displayName || email.split("@")[0] || "Curator",
+    photoURL: cred.user.photoURL,
   }
 }
 
@@ -181,6 +225,14 @@ export async function resetUserPassword(email: string) {
   }
   await sendPasswordResetEmail(auth, email)
   return true
+}
+
+export async function signOutUser(): Promise<void> {
+  const { auth } = getFirebaseServices()
+  if (auth) {
+    await firebaseSignOut(auth)
+  }
+  setLocalAuthSession(null)
 }
 
 export async function fetchRemoteHybridMode(): Promise<HybridRoutingMode> {

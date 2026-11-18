@@ -1,5 +1,10 @@
+import RequireAuth from "@/components/auth/RequireAuth"
 import MediaGraphDashboard from "@/components/dashboard/MediaGraphDashboard"
 
 export default function DashboardPage() {
-  return <MediaGraphDashboard />
+  return (
+    <RequireAuth requireOnboarding>
+      <MediaGraphDashboard />
+    </RequireAuth>
+  )
 }

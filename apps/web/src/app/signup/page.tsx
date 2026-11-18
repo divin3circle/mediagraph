@@ -1,15 +1,23 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { SignInPage } from "@/components/ui/sign-in";
 import { HERO_AUTH_IMAGE, mediaGraphTestimonials } from "@/components/ui/sign-in-demo";
 import { registerWithEmail, signInWithGoogleAccount } from "@/lib/firebase";
+import { ensureUserProfile } from "@/lib/userProfile";
+import { useAuth } from "@/hooks/useAuth";
 
 export default function SignUpRoutePage() {
   const router = useRouter();
+  const { user, profile, loading: authLoading } = useAuth();
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (authLoading || !user || !profile) return;
+    router.replace(profile.onboardingCompleted ? "/dashboard" : "/onboarding");
+  }, [authLoading, user, profile, router]);
 
   const handleSignUp = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -27,8 +35,9 @@ export default function SignUpRoutePage() {
 
     setLoading(true);
     try {
-      await registerWithEmail(email, password, displayName);
-      router.push("/onboarding");
+      const sessionUser = await registerWithEmail(email, password, displayName);
+      await ensureUserProfile(sessionUser);
+      router.replace("/onboarding");
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Unable to create account.");
     } finally {
@@ -40,10 +49,13 @@ export default function SignUpRoutePage() {
     setErrorMessage(null);
     setLoading(true);
     try {
-      await signInWithGoogleAccount();
-      router.push("/onboarding");
+      const sessionUser = await signInWithGoogleAccount();
+      const userProfile = await ensureUserProfile(sessionUser);
+      router.replace(userProfile.onboardingCompleted ? "/dashboard" : "/onboarding");
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Google Sign-In could not be completed.");
+      setErrorMessage(
+        err instanceof Error ? err.message : "Google Sign-In could not be completed.",
+      );
     } finally {
       setLoading(false);
     }
