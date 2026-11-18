@@ -67,7 +67,7 @@ export default function SignUpRoutePage() {
       title={<span className="font-light text-foreground tracking-tighter">Start mapping</span>}
       description="Create your private taste vault and connect movies, books, and music."
       submitLabel="Create Account"
-      heroImageSrc={HERO_AUTH_IMAGE}
+      heroImageSrc="https://kedhar-components.pages.dev/easel-showcase-template/muse.webp"
       testimonials={mediaGraphTestimonials}
       isLoading={loading}
       errorMessage={errorMessage}
