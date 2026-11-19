@@ -11,6 +11,8 @@ import {
   Users,
 } from "lucide-react"
 import { NotchNav, type NotchItemData } from "@/components/ui/adaptive-notch-navigation-bar"
+import { PlatformLogo } from "@/components/onboarding/PlatformLogos"
+import type { LandingMediaBundle } from "@/lib/landingMedia"
 import { EASEL_CSS } from "./easelFontCss"
 
 // #region motion
@@ -211,6 +213,23 @@ const FORMAT_PILLARS = [
   "Book Club Curation",
 ]
 
+const CTA_PLATFORM_LOGOS = [
+  "youtube-music",
+  "spotify",
+  "prime",
+  "netflix",
+  "apple-music",
+  "letterboxd",
+  "kindle",
+  "goodreads",
+  "criterion",
+  "mubi",
+  "apple-tv",
+  "tidal",
+  "soundcloud",
+  "storygraph",
+] as const
+
 const DOODLES = [
   "M12 3l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.4 6.8 19.2l1-5.9L3.5 9.2l5.9-.8z",
   "M12 3l7 9-7 9-7-9z M5 12h14",
@@ -326,6 +345,7 @@ function Words({ parts, at = 0 }: { parts: Part[]; at?: number }) {
 export interface MediaGraphLandingProps {
   height?: string
   assetBase?: string
+  media?: LandingMediaBundle
   className?: string
   style?: CSSProperties
 }
@@ -333,6 +353,7 @@ export interface MediaGraphLandingProps {
 export default function MediaGraphLanding({
   height = "100svh",
   assetBase,
+  media,
   className,
   style,
 }: MediaGraphLandingProps) {
@@ -812,7 +833,7 @@ export default function MediaGraphLanding({
                 const meta = DECK_LABELS[i]
                 return (
                   <div key={k} ref={(el) => { deck.current[i] = el }} className="ea-card ea-c1">
-                    <img src={pic(k)} alt="" width={260} height={282} draggable={false} />
+                    <img src={media?.heroDeck[i] ?? pic(k)} alt="" width={260} height={282} draggable={false} />
                     <div
                       style={{
                         position: "absolute",
@@ -853,7 +874,7 @@ export default function MediaGraphLanding({
               {SLIDES.map((k, i) => (
                 <img
                   key={k}
-                  src={pic(k)}
+                  src={media?.slides[i] ?? pic(k)}
                   alt={i === slide ? SLIDE_META[i].title : ""}
                   className={i === slide ? "on" : ""}
                   width={1400}
@@ -1037,7 +1058,13 @@ export default function MediaGraphLanding({
                   </div>
                 ) : (
                   <div key={k + j} ref={(el) => { deck2.current[j] = el }} className="ea-card ea-c2">
-                    <img src={pic(k)} alt="" width={230} height={230} draggable={false} />
+                    <img
+                      src={media?.privacyDeck[j > 1 ? j - 1 : 0] ?? pic(k)}
+                      alt=""
+                      width={230}
+                      height={230}
+                      draggable={false}
+                    />
                   </div>
                 ),
               )}
@@ -1050,7 +1077,7 @@ export default function MediaGraphLanding({
           <div ref={bandA} className="ea-band ea-band-a" aria-hidden="true">
             {AV_TOP.map((k, i) => (
               <span key={k} className="ea-av" style={{ ["--y" as string]: ((i * 37) % 5) * 12 - 24 + "px" } as CSSProperties}>
-                <img src={pic(k)} alt="" width={88} height={88} />
+                <img src={media?.artistsTop[i] ?? pic(k)} alt="" width={88} height={88} />
               </span>
             ))}
           </div>
@@ -1073,7 +1100,7 @@ export default function MediaGraphLanding({
           <div ref={bandB} className="ea-band ea-band-b" aria-hidden="true">
             {AV_BOT.map((k, i) => (
               <span key={k} className="ea-av" style={{ ["--y" as string]: ((i * 53) % 5) * 12 - 24 + "px" } as CSSProperties}>
-                <img src={pic(k)} alt="" width={88} height={88} />
+                <img src={media?.artistsBot[i] ?? pic(k)} alt="" width={88} height={88} />
               </span>
             ))}
           </div>
@@ -1097,9 +1124,9 @@ export default function MediaGraphLanding({
                     <Svg d={ICON.play} size={8} fill="currentColor" stroke={0} /> Instant Capture
                   </span>
                   <div className="ea-pile" aria-hidden="true">
-                    <img src={pic("b3")} alt="" width={150} height={150} />
-                    <img src={pic("b1")} alt="" width={150} height={150} />
-                    <img src={pic("a6")} alt="" width={150} height={150} />
+                    <img src={media?.storyPile[0] ?? pic("b3")} alt="" width={150} height={150} />
+                    <img src={media?.storyPile[1] ?? pic("b1")} alt="" width={150} height={150} />
+                    <img src={media?.storyPile[2] ?? pic("a6")} alt="" width={150} height={150} />
                   </div>
                   <h3 className="ea-h4">01 — Universal Smart Capture</h3>
                   <p className="ea-small">
@@ -1111,7 +1138,7 @@ export default function MediaGraphLanding({
                 </article>
                 <article className="ea-bcard ea-img" data-rv>
                   <div className="ea-photo">
-                    <img src={pic("c2")} alt="Social Circles & Group Consensus" width={550} height={300} />
+                    <img src={media?.storyCircles ?? pic("c2")} alt="Social Circles & Group Consensus" width={550} height={300} />
                   </div>
                   <h3 className="ea-h4">03 — Social Circles & Consensus Picker</h3>
                   <p className="ea-small">
@@ -1125,7 +1152,7 @@ export default function MediaGraphLanding({
               <div className="ea-col ea-col-r">
                 <article className="ea-bcard ea-img" data-rv>
                   <div className="ea-photo ea-blueph">
-                    <img src={pic("c1")} alt="Cross-Media Vibe & Soundtrack Matcher" width={550} height={300} />
+                    <img src={media?.storySoundtracks ?? pic("c1")} alt="Cross-Media Vibe & Soundtrack Matcher" width={550} height={300} />
                   </div>
                   <h3 className="ea-h4">02 — Reading Soundtracks & Vibe Matcher</h3>
                   <p className="ea-small">
@@ -1203,7 +1230,7 @@ export default function MediaGraphLanding({
                         style={{ ["--i" as string]: i } as CSSProperties}
                       >
                         <div>
-                          <img src={pic(a.k)} alt={a.t} width={220} height={220} />
+                          <img src={media?.archive[i] ?? pic(a.k)} alt={a.t} width={220} height={220} />
                         </div>
                         <figcaption>{a.t}</figcaption>
                       </figure>
@@ -1237,12 +1264,12 @@ export default function MediaGraphLanding({
             {WALL.map((k, i) =>
               k ? (
                 <div key={k} ref={(el) => { wall.current[i] = el }} className="ea-wall" aria-hidden="true">
-                  <img src={pic(k)} alt="" width={195} height={210} />
+                  <img src={media?.wallArtists[i > 7 ? i - 1 : i] ?? pic(k)} alt="" width={195} height={210} />
                 </div>
               ) : null,
             )}
             <div ref={banner} className="ea-orange">
-              <img src={pic("muse")} alt="Featured Taste Node — Dune & Apollo" width={780} height={920} />
+              <img src={media?.duneBanner ?? pic("muse")} alt="Featured Taste Node — Dune & Apollo" width={780} height={920} />
               <div className="ea-orange-ui">
                 <button
                   type="button"
@@ -1254,7 +1281,7 @@ export default function MediaGraphLanding({
                   Save Node
                 </button>
                 <div className="ea-by">
-                  <img src={pic("v4")} alt="" width={28} height={28} />
+                  <img src={media?.curatorAvatar ?? pic("v4")} alt="" width={28} height={28} />
                   <span>
                     <b>Arrakis Reading Score</b>
                     <small>Curated Pairing</small>
@@ -1324,30 +1351,30 @@ export default function MediaGraphLanding({
                     Movies · Books · Music
                     <span className="ea-mthumbs">
                       <i style={{ background: "#189e52" }} />
-                      <img src={pic("a2")} alt="" width={44} height={44} />
-                      <img src={pic("b4")} alt="" width={44} height={44} />
+                      <img src={media?.ctaThumbs[0] ?? pic("a2")} alt="" width={44} height={44} />
+                      <img src={media?.ctaThumbs[1] ?? pic("b4")} alt="" width={44} height={44} />
                       <small>TASTE GRAPH</small>
                     </span>
                     Reading Soundtracks
                     <span className="ea-mthumbs">
-                      <img src={pic("a3")} alt="" width={44} height={44} />
+                      <img src={media?.ctaThumbs[2] ?? pic("a3")} alt="" width={44} height={44} />
                     </span>
                     Social Watch Rooms
                     <span className="ea-mthumbs">
-                      <img src={pic("b6")} alt="" width={44} height={44} />
+                      <img src={media?.ctaThumbs[3] ?? pic("b6")} alt="" width={44} height={44} />
                     </span>
                     Media Graph · Curate Together
                     <span className="ea-mthumbs">
-                      <img src={pic("a1")} alt="" width={44} height={44} />
+                      <img src={media?.ctaThumbs[4] ?? pic("a1")} alt="" width={44} height={44} />
                     </span>
                   </span>
                 ))}
               </div>
             </div>
             <div ref={pile} className="ea-pilebox" aria-hidden="true">
-              {DOODLES.map((d, i) => (
-                <span key={i} ref={(el) => { balls.current[i] = el }} className="ea-ball">
-                  <Svg d={d} size={34} stroke={1.4} />
+              {CTA_PLATFORM_LOGOS.map((logoId, i) => (
+                <span key={logoId} ref={(el) => { balls.current[i] = el }} className="ea-ball">
+                  <PlatformLogo id={logoId} className="w-9 h-9" />
                 </span>
               ))}
             </div>
@@ -1358,7 +1385,7 @@ export default function MediaGraphLanding({
         <section className="ea-sec ea-duo" aria-label="Get Started">
           <div className="ea-wrap ea-duo-grid">
             <article className="ea-meet" data-rv>
-              <img src={pic("meet")} alt="Personal Taste Vault" width={590} height={650} />
+              <img src={media?.duoVault ?? pic("meet")} alt="Personal Taste Vault" width={590} height={650} />
               <div>
                 <Svg d={ICON.spark} size={14} />
                 <h3 className="ea-h3">
@@ -1375,7 +1402,7 @@ export default function MediaGraphLanding({
               </div>
             </article>
             <article className="ea-arch" data-rv>
-              <img src={pic("archive")} alt="Social Circles & Consensus" width={575} height={650} />
+              <img src={media?.duoWatchlist ?? pic("archive")} alt="Social Circles & Consensus" width={575} height={650} />
               <div>
                 <Svg d={ICON.grid} size={14} />
                 <h3 className="ea-h3">

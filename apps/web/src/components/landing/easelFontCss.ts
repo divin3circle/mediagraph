@@ -242,7 +242,7 @@ export const EASEL_CSS =
   ".ea-bento{grid-template-columns:1fr}.ea-col-r{padding-top:0}" +
   ".ea-duo-grid{grid-template-columns:1fr}" +
   ".ea-plan{width:42%;height:auto;aspect-ratio:1}.ea-p1{left:0}.ea-p2{left:29%;height:auto}.ea-p3{left:58%}" +
-  ".ea-ball{width:48px;height:48px}.ea-ball svg{width:24px;height:24px}" +
+  ".ea-ball{width:48px;height:48px}.ea-ball svg{width:24px;height:24px}.ea-ball img{width:24px;height:24px;object-fit:contain}" +
   ".ea-trust-head{flex-direction:column;align-items:flex-start}" +
   "}" +
   // Small devices: stack hero & showcase buttons vertically (flex-col) so they never distort
