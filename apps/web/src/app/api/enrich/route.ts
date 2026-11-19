@@ -85,12 +85,20 @@ export async function GET(request: Request) {
       )
       if (res.ok) {
         const data = (await res.json()) as {
-          results?: Array<{ id: number; poster_path?: string; release_date?: string }>
+          results?: Array<{
+            id: number
+            title?: string
+            overview?: string
+            poster_path?: string
+            release_date?: string
+          }>
         }
         const hit = data.results?.[0]
         if (hit?.poster_path) {
           return NextResponse.json({
             canonicalId: `tmdb:movie:${hit.id}`,
+            title: hit.title,
+            overview: hit.overview,
             coverUrl: `https://image.tmdb.org/t/p/w500${hit.poster_path}`,
             releaseYear: hit.release_date ? hit.release_date.slice(0, 4) : undefined,
           })
