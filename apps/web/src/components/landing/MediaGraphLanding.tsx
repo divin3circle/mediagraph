@@ -162,13 +162,13 @@ const IMG_BASE = "https://kedhar-components.pages.dev/easel-showcase-template/"
 
 const DECK_IMG = ["a5", "b6", "a3", "a4", "a2", "b4", "a6", "a1"]
 const DECK_LABELS = [
-  { badge: "BOOK", title: "Piranesi", vibe: "Liminal Architecture" },
-  { badge: "MUSIC", title: "In Rainbows", vibe: "Analog Warmth" },
-  { badge: "BOOK", title: "Norwegian Wood", vibe: "Rainy Tokyo" },
-  { badge: "FILM", title: "Past Lives", vibe: "Quiet Longing" },
-  { badge: "BOOK", title: "Neuromancer", vibe: "Neon Noir" },
+  { badge: "FILM", title: "The Odyssey", vibe: "Mythic Scale" },
+  { badge: "MUSIC", title: "Starboy • The Weeknd", vibe: "Nocturnal Synth" },
+  { badge: "MUSIC", title: "Abbey Road • The Beatles", vibe: "Timeless Analog" },
+  { badge: "FILM", title: "Loving Vincent", vibe: "Painted Reverie" },
+  { badge: "FILM", title: "Frida", vibe: "Surrealist Passion" },
+  { badge: "FILM", title: "Basquiat", vibe: "Neo-Expressionist" },
   { badge: "FILM", title: "Blade Runner 2049", vibe: "Brutalist Scale" },
-  { badge: "MUSIC", title: "Apollo • Brian Eno", vibe: "Cosmic Solitude" },
   { badge: "BOOK", title: "Dune", vibe: "Desert Mysticism" },
 ]
 

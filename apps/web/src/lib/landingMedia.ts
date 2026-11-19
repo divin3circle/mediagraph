@@ -1,263 +1,100 @@
-const TMDB_IMG = "https://image.tmdb.org/t/p"
-
 export interface LandingMediaBundle {
   heroDeck: string[]
-  slides: string[]
   privacyDeck: string[]
   artistsTop: string[]
   artistsBot: string[]
-  storyPile: string[]
-  storySoundtracks: string
-  storyCircles: string
   archive: string[]
-  wallArtists: string[]
-  duneBanner: string
-  curatorAvatar: string
   ctaThumbs: string[]
-  duoVault: string
-  duoWatchlist: string
 }
 
-async function fetchJson<T>(url: string): Promise<T | null> {
-  try {
-    const res = await fetch(url, { next: { revalidate: 86400 } })
-    if (!res.ok) return null
-    return (await res.json()) as T
-  } catch {
-    return null
-  }
+const STATIC_LANDING_MEDIA: LandingMediaBundle = {
+  heroDeck: [
+    // The Odyssey (Film)
+    "https://image.tmdb.org/t/p/w500/5rhTDKUhPYvpdQIijFIs5VoWsON.jpg",
+    // Starboy — The Weeknd (Music)
+    "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/b5/92/bb/b592bb72-52e3-e756-9b26-9f56d08f47ab/16UMGIM67864.rgb.jpg/600x600bb.jpg",
+    // Abbey Road — The Beatles (Music)
+    "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/48/53/43/485343e3-dd6a-0034-faec-f4b6403f8108/13UMGIM63890.rgb.jpg/600x600bb.jpg",
+    // Loving Vincent (Film)
+    "https://image.tmdb.org/t/p/w500/56sq57kDm7XgyXBYrgJLumo0Jac.jpg",
+    // Frida (Film)
+    "https://image.tmdb.org/t/p/w500/a4hgR6aKoohB6MHni171jbi9BkU.jpg",
+    // Basquiat (Film)
+    "https://image.tmdb.org/t/p/w500/gFfVhN8BbgHhMb3ZNQRAH5xc7kq.jpg",
+    // Blade Runner 2049 (Film)
+    "https://image.tmdb.org/t/p/w500/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg",
+    // Dune (Book)
+    "https://covers.openlibrary.org/b/id/475886-L.jpg",
+  ],
+  privacyDeck: [
+    // In the Mood for Love
+    "https://image.tmdb.org/t/p/w500/8BgGbbWiLNhPtkMkN0gGTnbtvBv.jpg",
+    // Kid A — Radiohead
+    "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/bd/8e/13/bd8e1358-b367-a689-cb84-cebd0b067dc4/634904078263.png/600x600bb.jpg",
+    // Solaris
+    "https://image.tmdb.org/t/p/w500/drdrB1hEZmzFlK1xtW5HMxK3LUJ.jpg",
+    // Piranesi
+    "https://covers.openlibrary.org/b/id/10521270-L.jpg",
+    // Her
+    "https://image.tmdb.org/t/p/w500/eCOtqtfvn7mxGl6nfmq4b1exJRc.jpg",
+    // Substrata — Biosphere
+    "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/9b/dc/4e/9bdc4ea6-89dc-bd60-2252-63ec068eed66/5050580665347.png/600x600bb.jpg",
+  ],
+  artistsTop: [
+    "https://image.tmdb.org/t/p/w342/3qZ09UE7lN6AtorfXFRYpEtSY93.jpg",
+    "https://image.tmdb.org/t/p/w342/13f6FANe7TdbvjtZCbArygnDv1S.jpg",
+    "https://image.tmdb.org/t/p/w342/tS3HIDFJbD8uSLAvaxZfrPc3aM0.jpg",
+    "https://image.tmdb.org/t/p/w342/n3gb9uglSjZ363WGQYJKMvIPBzS.jpg",
+    "https://image.tmdb.org/t/p/w342/keK6lLz8jb7vc07i7wqs3pZQha6.jpg",
+    "https://image.tmdb.org/t/p/w342/qUlGChMUXY8KG2OEUY8rVcB6dg8.jpg",
+    "https://image.tmdb.org/t/p/w342/z1JRz62xX4LoM6r5nOkt2hWS6Bo.jpg",
+    "https://image.tmdb.org/t/p/w342/7GuBJxf5szQRCKLk3iG2ztfCo39.jpg",
+    "https://image.tmdb.org/t/p/w342/xKBAaPIa1c7tzZD3Y0MhBLv4hPE.jpg",
+    "https://image.tmdb.org/t/p/w342/qZXatHV4i91pqG4UIxbscabHZcy.jpg",
+    "https://image.tmdb.org/t/p/w342/oyFyPJkzefovbnRE6DnWwwYLZaD.jpg",
+    "https://image.tmdb.org/t/p/w342/nGaey63oyvcZWXFEwaihGP2YryY.jpg",
+    "https://image.tmdb.org/t/p/w342/rv7smEIVNl7TO9JI835dXS1Yo57.jpg",
+    "https://image.tmdb.org/t/p/w342/lodMzLKSdrPcBry6TdoDsMN3Vge.jpg",
+    "https://image.tmdb.org/t/p/w342/fKyqWFLMGNMqGT7jzjptu9jjapg.jpg",
+    "https://image.tmdb.org/t/p/w342/645IcH3dtGiZyMNq1i1041jVdyW.jpg",
+  ],
+  artistsBot: [
+    "https://image.tmdb.org/t/p/w342/nyRW28rq1PJhygm25D4gJKFfPjc.jpg",
+    "https://image.tmdb.org/t/p/w342/9zec61HuFJgiUEzPSt0NfPIj0Xv.jpg",
+    "https://image.tmdb.org/t/p/w342/59E061EJyEl2CLcBd12p9Vi7q0B.jpg",
+    "https://image.tmdb.org/t/p/w342/lIAEvs8Ls6R8V2xafrtXkvDS13p.jpg",
+    "https://image.tmdb.org/t/p/w342/qaF3GW7tjgLybnYyl7v84mCH9yS.jpg",
+    "https://image.tmdb.org/t/p/w342/ajNaPmXVVMJFg9GWmu6MJzTaXdV.jpg",
+    "https://image.tmdb.org/t/p/w342/5WJapZontWmVE2XnMskqQSnpqiT.jpg",
+    "https://image.tmdb.org/t/p/w342/k4afhKG1dBeD36SkHHnwIdsPbB6.jpg",
+    "https://image.tmdb.org/t/p/w342/dgTD7Q9owL3DyX9uYoSX9KZeUUz.jpg",
+    "https://image.tmdb.org/t/p/w342/yM0TUy6pKm9nIPSZi5XMUZm7vqB.jpg",
+    "https://image.tmdb.org/t/p/w342/fXydO3AV3arjm3mMPhIxbf26l6a.jpg",
+    "https://image.tmdb.org/t/p/w342/d81K0RH8UX7tZj49tZaQhZ9ewH.jpg",
+    "https://image.tmdb.org/t/p/w342/xak9L0fkIOkjSwJpz3SWLl94tVP.jpg",
+    "https://image.tmdb.org/t/p/w342/1qup8tSt95HLbcy2c2xrx4iJNxv.jpg",
+    "https://image.tmdb.org/t/p/w342/7b9jO2IYcSpBQRcmhXnlOIgwmRI.jpg",
+    "https://image.tmdb.org/t/p/w342/8k0wgguw0sYfZjG6hw7ntQnYrOn.jpg",
+  ],
+  archive: [
+    "https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/99/3b/d1/993bd1fa-13ab-7898-6993-bc4da32be961/00724356364752.rgb.jpg/600x600bb.jpg",
+    "https://image.tmdb.org/t/p/w500/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg",
+    "https://image.tmdb.org/t/p/w500/k3waqVXSnvCZWfJYNtdamTgTtTA.jpg",
+    "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/58/ec/d7/58ecd75d-8df8-c05f-5e1a-b144292c6493/17UM1IM64259.rgb.jpg/600x600bb.jpg",
+    "https://image.tmdb.org/t/p/w500/8BgGbbWiLNhPtkMkN0gGTnbtvBv.jpg",
+    "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/9b/dc/4e/9bdc4ea6-89dc-bd60-2252-63ec068eed66/5050580665347.png/600x600bb.jpg",
+    "https://image.tmdb.org/t/p/w500/pEzNVQfdzYDzVK0XqxERIw2x2se.jpg",
+    "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/9d/0f/1c/9d0f1c2b-2fae-d8ac-3920-ce9ec5bc85b5/7982.jpg/600x600bb.jpg",
+  ],
+  ctaThumbs: [
+    "https://image.tmdb.org/t/p/w500/5rhTDKUhPYvpdQIijFIs5VoWsON.jpg",
+    "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/b5/92/bb/b592bb72-52e3-e756-9b26-9f56d08f47ab/16UMGIM67864.rgb.jpg/600x600bb.jpg",
+    "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/48/53/43/485343e3-dd6a-0034-faec-f4b6403f8108/13UMGIM63890.rgb.jpg/600x600bb.jpg",
+    "https://image.tmdb.org/t/p/w500/56sq57kDm7XgyXBYrgJLumo0Jac.jpg",
+    "https://covers.openlibrary.org/b/id/475886-L.jpg",
+  ],
 }
-
-async function searchTmdbMovie(
-  title: string,
-  apiKey: string,
-  type: "poster" | "backdrop" = "poster",
-  size = "w500",
-): Promise<string | null> {
-  if (!apiKey) return null
-  const url = `https://api.themoviedb.org/3/search/movie?api_key=${encodeURIComponent(apiKey)}&query=${encodeURIComponent(title)}&include_adult=false`
-  const data = await fetchJson<{
-    results?: Array<{ poster_path?: string | null; backdrop_path?: string | null }>
-  }>(url)
-  const hit = data?.results?.find((r) => (type === "backdrop" ? r.backdrop_path : r.poster_path))
-  const path = type === "backdrop" ? hit?.backdrop_path : hit?.poster_path
-  return path ? `${TMDB_IMG}/${size}${path}` : null
-}
-
-async function searchTmdbPerson(name: string, apiKey: string, size = "w342"): Promise<string | null> {
-  if (!apiKey) return null
-  const url = `https://api.themoviedb.org/3/search/person?api_key=${encodeURIComponent(apiKey)}&query=${encodeURIComponent(name)}&include_adult=false`
-  const data = await fetchJson<{
-    results?: Array<{ profile_path?: string | null }>
-  }>(url)
-  const path = data?.results?.find((r) => r.profile_path)?.profile_path
-  return path ? `${TMDB_IMG}/${size}${path}` : null
-}
-
-async function fetchPopularTmdbPeople(apiKey: string, pages = [1, 2]): Promise<string[]> {
-  if (!apiKey) return []
-  const responses = await Promise.all(
-    pages.map((p) =>
-      fetchJson<{ results?: Array<{ profile_path?: string | null }> }>(
-        `https://api.themoviedb.org/3/person/popular?api_key=${encodeURIComponent(apiKey)}&page=${p}`,
-      ),
-    ),
-  )
-  const urls: string[] = []
-  for (const res of responses) {
-    for (const person of res?.results ?? []) {
-      if (person.profile_path) {
-        urls.push(`${TMDB_IMG}/w342${person.profile_path}`)
-      }
-    }
-  }
-  return urls
-}
-
-async function searchItunesAlbum(term: string): Promise<string | null> {
-  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=album&limit=3`
-  const data = await fetchJson<{
-    results?: Array<{ artworkUrl100?: string }>
-  }>(url)
-  const art = data?.results?.[0]?.artworkUrl100
-  return art ? art.replace("100x100bb", "600x600bb") : null
-}
-
-async function searchOpenLibraryCover(title: string): Promise<string | null> {
-  const url = `https://openlibrary.org/search.json?title=${encodeURIComponent(title)}&limit=3&fields=cover_i`
-  const data = await fetchJson<{
-    docs?: Array<{ cover_i?: number }>
-  }>(url)
-  const coverId = data?.docs?.find((d) => typeof d.cover_i === "number")?.cover_i
-  return coverId ? `https://covers.openlibrary.org/b/id/${coverId}-L.jpg` : null
-}
-
-const FALLBACK_COVERS = {
-  piranesi: "https://covers.openlibrary.org/b/id/10521270-L.jpg",
-  inRainbows: "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/dd/50/c7/dd50c790-99ac-d3d0-f688-167c4c4f4c84/634904032463.png/600x600bb.jpg",
-  norwegianWood: "https://covers.openlibrary.org/b/id/8231856-L.jpg",
-  neuromancer: "https://covers.openlibrary.org/b/id/8228691-L.jpg",
-  apollo: "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/7b/27/32/7b27323c-741b-d925-830d-596a1689e64c/00602577760075.rgb.jpg/600x600bb.jpg",
-  dune: "https://covers.openlibrary.org/b/id/12547191-L.jpg",
-}
-
-const CURATED_ARTISTS = [
-  "Denis Villeneuve",
-  "Hans Zimmer",
-  "Wong Kar-wai",
-  "Christopher Nolan",
-  "Hayao Miyazaki",
-  "Greta Gerwig",
-  "Bong Joon-ho",
-  "Sofia Coppola",
-  "Celine Sciamma",
-  "Ryuichi Sakamoto",
-  "Thom Yorke",
-  "Jonny Greenwood",
-  "David Lynch",
-  "Stanley Kubrick",
-]
 
 export async function getLandingMedia(): Promise<LandingMediaBundle> {
-  const apiKey = process.env.TMDB_API_KEY ?? ""
-
-  const [
-    piranesi,
-    inRainbows,
-    norwegianWood,
-    pastLivesPoster,
-    neuromancer,
-    br2049Poster,
-    apollo,
-    duneBook,
-    duneTwoBackdrop,
-    br2049Backdrop,
-    arrivalBackdrop,
-    moodForLovePoster,
-    kidA,
-    solarisPoster,
-    leftHandBook,
-    herPoster,
-    substrata,
-    untrue,
-    spiritedPoster,
-    kafkaBook,
-    interstellarBackdrop,
-    pastLivesBackdrop,
-    bladeRunnerPoster,
-    maxRichter,
-    arrivalPoster,
-    duneTwoPoster,
-    popularPeople,
-    curatedArtistPortraits,
-  ] = await Promise.all([
-    searchOpenLibraryCover("Piranesi Susanna Clarke"),
-    searchItunesAlbum("In Rainbows Radiohead"),
-    searchOpenLibraryCover("Norwegian Wood Haruki Murakami"),
-    searchTmdbMovie("Past Lives", apiKey, "poster", "w500"),
-    searchOpenLibraryCover("Neuromancer William Gibson"),
-    searchTmdbMovie("Blade Runner 2049", apiKey, "poster", "w500"),
-    searchItunesAlbum("Apollo Atmospheres and Soundtracks Brian Eno"),
-    searchOpenLibraryCover("Dune Frank Herbert"),
-    searchTmdbMovie("Dune: Part Two", apiKey, "backdrop", "w1280"),
-    searchTmdbMovie("Blade Runner 2049", apiKey, "backdrop", "w1280"),
-    searchTmdbMovie("Arrival", apiKey, "backdrop", "w1280"),
-    searchTmdbMovie("In the Mood for Love", apiKey, "poster", "w500"),
-    searchItunesAlbum("Kid A Radiohead"),
-    searchTmdbMovie("Solaris", apiKey, "poster", "w500"),
-    searchOpenLibraryCover("The Left Hand of Darkness"),
-    searchTmdbMovie("Her", apiKey, "poster", "w500"),
-    searchItunesAlbum("Substrata Biosphere"),
-    searchItunesAlbum("Untrue Burial"),
-    searchTmdbMovie("Spirited Away", apiKey, "poster", "w500"),
-    searchOpenLibraryCover("Kafka on the Shore"),
-    searchTmdbMovie("Interstellar", apiKey, "backdrop", "w1280"),
-    searchTmdbMovie("Past Lives", apiKey, "backdrop", "w1280"),
-    searchTmdbMovie("Blade Runner", apiKey, "poster", "w500"),
-    searchItunesAlbum("The Blue Notebooks Max Richter"),
-    searchTmdbMovie("Arrival", apiKey, "poster", "w500"),
-    searchTmdbMovie("Dune: Part Two", apiKey, "poster", "w780"),
-    fetchPopularTmdbPeople(apiKey, [1, 2]),
-    Promise.all(CURATED_ARTISTS.map((name) => searchTmdbPerson(name, apiKey, "w342"))),
-  ])
-
-  const heroDeck = [
-    piranesi ?? FALLBACK_COVERS.piranesi,
-    inRainbows ?? FALLBACK_COVERS.inRainbows,
-    norwegianWood ?? FALLBACK_COVERS.norwegianWood,
-    pastLivesPoster ?? FALLBACK_COVERS.piranesi,
-    neuromancer ?? FALLBACK_COVERS.neuromancer,
-    br2049Poster ?? FALLBACK_COVERS.neuromancer,
-    apollo ?? FALLBACK_COVERS.apollo,
-    duneBook ?? FALLBACK_COVERS.dune,
-  ]
-
-  const slides = [
-    duneTwoBackdrop ?? heroDeck[7],
-    br2049Backdrop ?? heroDeck[5],
-    arrivalBackdrop ?? heroDeck[3],
-  ]
-
-  const privacyDeck = [
-    moodForLovePoster ?? heroDeck[3],
-    kidA ?? heroDeck[1],
-    solarisPoster ?? heroDeck[5],
-    leftHandBook ?? heroDeck[0],
-    herPoster ?? heroDeck[3],
-    substrata ?? heroDeck[6],
-  ]
-
-  // Build unique artist portrait pools (16 top, 16 bottom, 14 wall)
-  const resolvedCurated = curatedArtistPortraits.filter((u): u is string => Boolean(u))
-  const uniquePool: string[] = []
-  for (const url of [...resolvedCurated, ...popularPeople]) {
-    if (!uniquePool.includes(url)) uniquePool.push(url)
-  }
-
-  const fallbackTilePool = [...heroDeck, ...privacyDeck]
-  const pickAt = (pool: string[], idx: number) =>
-    pool[idx] ?? fallbackTilePool[idx % fallbackTilePool.length]
-
-  const artistsTop = Array.from({ length: 16 }, (_, i) => pickAt(uniquePool, i))
-  const artistsBot = Array.from({ length: 16 }, (_, i) => pickAt(uniquePool, i + 16))
-  const wallArtists = Array.from({ length: 14 }, (_, i) => pickAt(resolvedCurated.length >= 14 ? resolvedCurated : uniquePool, i))
-
-  const archive = [
-    apollo ?? FALLBACK_COVERS.apollo,
-    bladeRunnerPoster ?? heroDeck[5],
-    pastLivesPoster ?? heroDeck[3],
-    maxRichter ?? heroDeck[1],
-    moodForLovePoster ?? heroDeck[2],
-    substrata ?? heroDeck[6],
-    arrivalPoster ?? heroDeck[7],
-    untrue ?? heroDeck[4],
-  ]
-
-  return {
-    heroDeck,
-    slides,
-    privacyDeck,
-    artistsTop,
-    artistsBot,
-    storyPile: [
-      untrue ?? heroDeck[1],
-      spiritedPoster ?? heroDeck[3],
-      kafkaBook ?? heroDeck[2],
-    ],
-    storySoundtracks: interstellarBackdrop ?? slides[0],
-    storyCircles: pastLivesBackdrop ?? slides[2],
-    archive,
-    wallArtists,
-    duneBanner: duneTwoPoster ?? heroDeck[7],
-    curatorAvatar: wallArtists[1] ?? wallArtists[0],
-    ctaThumbs: [
-      heroDeck[4],
-      heroDeck[5],
-      heroDeck[2],
-      heroDeck[1],
-      heroDeck[0],
-    ],
-    duoVault: pastLivesPoster ?? heroDeck[3],
-    duoWatchlist: br2049Poster ?? heroDeck[5],
-  }
+  return STATIC_LANDING_MEDIA
 }
