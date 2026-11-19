@@ -2,15 +2,16 @@
 
 import React, { useEffect, useMemo, useState } from "react"
 import { Copy, Plus, UserPlus, Users } from "lucide-react"
-import {
-  generateGroupConsensus,
-  type RoomMemberProfile,
-  type SocialCircleRoomType,
-} from "@media-graph/shared"
-import { getFirebaseServices } from "@/lib/firebase"
+import type { SocialCircleRoomType } from "@media-graph/shared"
 import { useThemeMode } from "@/hooks/useThemeMode"
 import { useAuth } from "@/hooks/useAuth"
-import { readStorageJson, STORAGE_KEYS, writeStorageJson } from "@/lib/storage"
+import {
+  createCircleRoom,
+  joinCircleByInviteCode,
+  subscribeUserCircles,
+  synthesizeGroupCentroidConsensus,
+  updateCircleRoom,
+} from "@/lib/circlesStore"
 import { upsertLibraryItem, upsertPlaylist, type VaultPlaylist } from "@/lib/vaultStore"
 import {
   CIRCLE_COVER_POOL,
@@ -45,17 +46,13 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
   const [modalOpen, setModalOpen] = useState<"create" | "join" | "members" | null>(null)
 
   useEffect(() => {
-    const saved = readStorageJson<SocialCircle[] | null>(STORAGE_KEYS.CIRCLES, null)
-    if (saved && Array.isArray(saved)) {
-      setCircles(saved)
-      if (saved[0]) setActiveCircleId(saved[0].id)
-    }
-  }, [])
-
-  const persistCircles = (next: SocialCircle[]) => {
-    setCircles(next)
-    writeStorageJson(STORAGE_KEYS.CIRCLES, next)
-  }
+    return subscribeUserCircles(user?.uid, (nextCircles) => {
+      setCircles(nextCircles)
+      setActiveCircleId((prev) =>
+        nextCircles.some((c) => c.id === prev) ? prev : nextCircles[0]?.id || "",
+      )
+    })
+  }, [user?.uid])
 
   const activeCircleIndex = useMemo(
     () => Math.max(0, circles.findIndex((c) => c.id === activeCircleId)),
@@ -79,16 +76,12 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
     setSavedListDone(false)
     setFocusedPickIdx(0)
     try {
-      const { app } = getFirebaseServices()
-      const memberProfiles: RoomMemberProfile[] = present.map((m) => ({
-        userId: m.userId || m.uid,
-        displayName: m.displayName,
-        avatarPic: m.avatarPic || "",
-        topVibes: m.topVibes,
-        sampleTitles: m.sampleTitles,
-      }))
-      const res = await generateGroupConsensus(circle.roomType, memberProfiles, app, customGoal)
-      const built: ConsensusCard[] = res.data.map((pick, idx) => ({
+      const consensusPicks = await synthesizeGroupCentroidConsensus(
+        circle,
+        present,
+        customGoal,
+      )
+      const built: ConsensusCard[] = consensusPicks.map((pick, idx) => ({
         ...pick,
         id: `${circle.id}-pick-${idx}-${Date.now()}`,
         coverUrl: `${CIRCLE_IMG_BASE}${
@@ -120,18 +113,15 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
 
   const toggleMemberTonight = (uid: string) => {
     if (!activeCircle) return
-    const updated = circles.map((c) => {
-      if (c.id !== activeCircle.id) return c
-      return {
-        ...c,
-        members: c.members.map((m) =>
-          m.uid === uid ? { ...m, activeTonight: !m.activeTonight } : m,
-        ),
-      }
-    })
-    persistCircles(updated)
-    const target = updated.find((c) => c.id === activeCircle.id)
-    if (target) synthesizeCircle(target)
+    const updatedCircle: SocialCircle = {
+      ...activeCircle,
+      members: activeCircle.members.map((m) =>
+        m.uid === uid ? { ...m, activeTonight: !m.activeTonight } : m,
+      ),
+    }
+    setCircles((prev) => prev.map((c) => (c.id === updatedCircle.id ? updatedCircle : c)))
+    void updateCircleRoom(user?.uid, updatedCircle)
+    synthesizeCircle(updatedCircle)
   }
 
   const handleVote = (pickId: string) => {
@@ -150,9 +140,9 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
 
   const handleLockPick = (title: string) => {
     if (!activeCircle) return
-    persistCircles(
-      circles.map((c) => (c.id === activeCircle.id ? { ...c, lockedTitle: title } : c)),
-    )
+    const updatedCircle: SocialCircle = { ...activeCircle, lockedTitle: title }
+    setCircles((prev) => prev.map((c) => (c.id === updatedCircle.id ? updatedCircle : c)))
+    void updateCircleRoom(user?.uid, updatedCircle)
     onNotify(`Locked "${title}" for ${activeCircle.name}`)
   }
 
@@ -200,59 +190,33 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
     onNotify(`Saved ${picks.length} ${activeCircle.name} picks to My Vault → ${dest}`)
   }
 
-  const handleCreateCircle = (name: string, roomType: SocialCircleRoomType) => {
-    const code = `MG-${Math.random().toString(36).substring(2, 6).toUpperCase()}`
-    const created: SocialCircle = {
-      id: "circle-" + Date.now(),
+  const handleCreateCircle = async (name: string, roomType: SocialCircleRoomType) => {
+    const created = await createCircleRoom(
+      user?.uid,
+      user?.displayName || "You",
       name,
       roomType,
-      inviteCode: code,
-      members: [
-        {
-          uid: "u-you",
-          displayName: "You",
-          initials: "YO",
-          accent: "#10b981",
-          topVibes: ["slow-burn", "analog-warmth"],
-          sampleTitles: ["Dune", "Past Lives"],
-          activeTonight: true,
-        },
-        {
-          uid: "u-guest",
-          displayName: "Maya",
-          initials: "MY",
-          accent: "#8b5cf6",
-          topVibes: ["quiet-longing", "liminal-architecture"],
-          sampleTitles: ["Her", "After Yang"],
-          activeTonight: true,
-        },
-      ],
-    }
-    persistCircles([created, ...circles])
+    )
+    setCircles((prev) => [created, ...prev])
     setActiveCircleId(created.id)
     setModalOpen(null)
-    onNotify(`Created "${created.name}" (${code})`)
+    onNotify(`Created "${created.name}" (${created.inviteCode})`)
   }
 
-  const handleJoinCircle = (code: string) => {
-    const existing = circles.find((c) => c.inviteCode.toUpperCase() === code)
-    if (existing) {
-      setActiveCircleId(existing.id)
-      setModalOpen(null)
-      onNotify(`Switched to "${existing.name}"`)
-      return
-    }
-    const joined: SocialCircle = {
-      id: "circle-" + Date.now(),
-      name: `Circle ${code.slice(-4)}`,
-      roomType: "mixed",
-      inviteCode: code,
-      members: SEED_CIRCLES[0].members,
-    }
-    persistCircles([joined, ...circles])
-    setActiveCircleId(joined.id)
+  const handleJoinCircle = async (code: string) => {
+    const { circle, status } = await joinCircleByInviteCode(
+      user?.uid,
+      user?.displayName || "You",
+      code,
+    )
+    setCircles((prev) => [circle, ...prev.filter((c) => c.id !== circle.id)])
+    setActiveCircleId(circle.id)
     setModalOpen(null)
-    onNotify(`Joined circle ${code}`)
+    onNotify(
+      status === "existing"
+        ? `Switched to "${circle.name}"`
+        : `Joined "${circle.name}"`,
+    )
   }
 
   if (!activeCircle) {
