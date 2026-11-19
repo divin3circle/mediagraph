@@ -23,6 +23,7 @@ import { subscribeLibrary, upsertLibraryItem } from "@/lib/vaultStore"
 import { fetchVectorRecommendations } from "@/lib/recommendClient"
 import Antigravity from "@/components/ui/Antigravity"
 import EmptyState from "@/components/ui/EmptyState"
+import Ribbon from "@/components/ui/ribbon"
 import SoundtrackPromptInput, {
   type SoundtrackAttachment,
 } from "@/components/ui/SoundtrackPromptInput"
@@ -196,7 +197,7 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
             title="Re-run bridge"
             aria-label="Re-run bridge"
           >
-            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+            {loading ? <Ribbon size={14} /> : <RefreshCw className="size-3.5" />}
           </button>
         </div>
 
@@ -233,11 +234,13 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
           />
         </div>
 
-        {bridges.length === 0 ? (
+        {bridges.length === 0 || loading ? (
           <div className="relative z-10 h-full flex items-center justify-center p-4">
             <EmptyState
+              loading={loading}
+              loadingLabel="Mapping bridges…"
               icon={<Compass className="size-5" />}
-              title={loading ? "Mapping cross-media bridges..." : "No bridges found for this filter"}
+              title="No bridges found for this filter"
               description="Try switching the target format or choosing a different anchor item."
               actionLabel="Choose Anchor"
               onAction={() => setPickerOpen(true)}

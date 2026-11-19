@@ -1,11 +1,14 @@
 "use client"
 
 import React from "react"
+import Ribbon from "@/components/ui/ribbon"
 
 export interface EmptyStateProps {
   icon: React.ReactNode
   title: string
   description: string
+  loading?: boolean
+  loadingLabel?: string
   actionLabel?: string
   onAction?: () => void
   secondaryLabel?: string
@@ -17,12 +20,27 @@ export default function EmptyState({
   icon,
   title,
   description,
+  loading = false,
+  loadingLabel = "Loading…",
   actionLabel,
   onAction,
   secondaryLabel,
   onSecondaryAction,
   className = "",
 }: EmptyStateProps) {
+  if (loading) {
+    return (
+      <div
+        className={`w-full rounded-[26px] border border-border/50 bg-card/45 backdrop-blur-md p-8 flex flex-col items-center justify-center text-center gap-3 ${className}`}
+      >
+        <Ribbon size={28} />
+        <span className="text-xs font-medium text-muted-foreground tracking-wide">
+          {loadingLabel}
+        </span>
+      </div>
+    )
+  }
+
   return (
     <div
       className={`w-full rounded-[26px] border border-dashed border-border bg-card/60 backdrop-blur-md p-8 sm:p-10 flex flex-col items-center justify-center text-center ${className}`}

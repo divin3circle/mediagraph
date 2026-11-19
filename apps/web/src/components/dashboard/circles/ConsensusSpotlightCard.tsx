@@ -5,6 +5,7 @@ import { motion } from "framer-motion"
 import { BookmarkPlus, Check, Lock, RefreshCw, ThumbsUp, Users } from "lucide-react"
 import HoldButton from "@/components/ui/HoldButton"
 import EmptyState from "@/components/ui/EmptyState"
+import Ribbon from "@/components/ui/ribbon"
 import { ROOM_META, type ConsensusCard, type SocialCircle } from "@/mock/circlesData"
 
 export interface ConsensusSpotlightCardProps {
@@ -38,12 +39,14 @@ export default function ConsensusSpotlightCard({
 }: ConsensusSpotlightCardProps) {
   const focusedPick = picks[focusedPickIdx] || picks[0]
 
-  if (!focusedPick) {
+  if (!focusedPick || loading) {
     return (
       <div className="w-full max-w-2xl">
         <EmptyState
+          loading={loading}
+          loadingLabel="Synthesizing circle…"
           icon={<Users className="size-5" />}
-          title={loading ? "Synthesizing group taste..." : "No active consensus picks yet"}
+          title="No active consensus picks yet"
           description="Include at least one member or re-synthesize to generate shared picks for this circle."
           actionLabel="Manage Members"
           onAction={onOpenMembers}
@@ -77,8 +80,8 @@ export default function ConsensusSpotlightCard({
           title="Re-synthesize group consensus"
           aria-label="Re-synthesize"
         >
-          <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
-          <span className="hidden sm:inline">Re-Synthesize</span>
+          {loading ? <Ribbon size={14} /> : <RefreshCw className="size-3.5" />}
+          <span className="hidden sm:inline">{loading ? "Synthesizing…" : "Re-Synthesize"}</span>
         </button>
       </div>
 

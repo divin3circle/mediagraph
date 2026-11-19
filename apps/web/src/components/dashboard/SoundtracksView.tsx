@@ -25,6 +25,7 @@ import { fetchVectorRecommendations } from "@/lib/recommendClient"
 import GradualBlur from "@/components/ui/GradualBlur"
 import InfiniteMenu, { type InfiniteMenuItem } from "@/components/ui/InfiniteMenu"
 import EmptyState from "@/components/ui/EmptyState"
+import Ribbon from "@/components/ui/ribbon"
 import SoundtrackPromptInput, {
   type SoundtrackAttachment,
   type SoundtrackPhaseFilter,
@@ -223,8 +224,8 @@ export default function SoundtracksView({
           disabled={generating}
           className="h-8 px-3.5 rounded-full border border-border bg-card text-xs font-medium text-foreground hover:bg-secondary inline-flex items-center gap-1.5 cursor-pointer shrink-0"
         >
-          <RefreshCw className={`size-3.5 ${generating ? "animate-spin" : ""}`} />
-          <span className="hidden sm:inline">Refresh Score</span>
+          {generating ? <Ribbon size={14} /> : <RefreshCw className="size-3.5" />}
+          <span className="hidden sm:inline">{generating ? "Scoring…" : "Refresh Score"}</span>
         </button>
       </div>
 
@@ -429,8 +430,10 @@ export default function SoundtracksView({
           ) : (
             <div className="absolute inset-0 flex items-center justify-center p-6">
               <EmptyState
+                loading={generating}
+                loadingLabel="Scoring soundtrack…"
                 icon={<Headphones className="size-5" />}
-                title={generating ? "Synthesizing sonic sphere..." : "No tracks in your soundtrack sphere"}
+                title="No tracks in your soundtrack sphere"
                 description="Use the prompt bar below to generate a new score or reset the phase filter."
                 actionLabel="Reset Phase Filter"
                 onAction={() => setPhaseFilter("All")}
