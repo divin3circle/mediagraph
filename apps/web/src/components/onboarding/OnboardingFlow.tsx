@@ -1,10 +1,19 @@
 "use client"
 
-import React, { useMemo, useState } from "react"
+import React, { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { AnimatePresence, motion } from "framer-motion"
-import { useMutation, useQuery, keepPreviousData } from "@tanstack/react-query"
-import { Check, ChevronLeft, ChevronRight, Moon, Search, Sparkles, Sun } from "lucide-react"
+import { useMutation, useQuery } from "@tanstack/react-query"
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Moon,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Sun,
+} from "lucide-react"
 import GradualBlur from "@/components/ui/GradualBlur"
 import Ribbon from "@/components/ui/ribbon"
 import { useAuth } from "@/hooks/useAuth"
@@ -487,6 +496,19 @@ export default function OnboardingFlow() {
   const [formatFilter, setFormatFilter] = useState<CatalogSearchCategory>("all")
   const [searchTerm, setSearchTerm] = useState("")
   const debouncedSearch = useDebounce(searchTerm, 350)
+  const [page, setPage] = useState(1)
+  const [extraItems, setExtraItems] = useState<CatalogSearchItem[]>([])
+  const [spawnedMap, setSpawnedMap] = useState<Record<string, CatalogSearchItem[]>>({})
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(true)
+  const [refreshNonce, setRefreshNonce] = useState(0)
+
+  useEffect(() => {
+    setPage(1)
+    setExtraItems([])
+    setSpawnedMap({})
+    setHasMore(true)
+  }, [formatFilter, debouncedSearch, refreshNonce])
 
   React.useEffect(() => {
     if (typeof window === "undefined") return
@@ -513,18 +535,65 @@ export default function OnboardingFlow() {
   const { data: catalogData, isFetching: isCatalogFetching } = useQuery<{
     items: CatalogSearchItem[]
   }>({
-    queryKey: ["onboarding-catalog", formatFilter, debouncedSearch],
+    queryKey: ["onboarding-catalog", formatFilter, debouncedSearch, refreshNonce],
     queryFn: async () => {
       const res = await fetch(
-        `/api/catalog/search?category=${encodeURIComponent(formatFilter)}&q=${encodeURIComponent(debouncedSearch)}`,
+        `/api/catalog/search?category=${encodeURIComponent(formatFilter)}&q=${encodeURIComponent(debouncedSearch)}&page=1`,
       )
       if (!res.ok) throw new Error("Failed to fetch catalog")
       return (await res.json()) as { items: CatalogSearchItem[] }
     },
-    placeholderData: keepPreviousData,
   })
 
   const liveCatalogItems = useMemo(() => catalogData?.items ?? [], [catalogData])
+
+  const displayedCatalogItems = useMemo(() => {
+    const seen = new Set<string>()
+    const merged: CatalogSearchItem[] = []
+    const pushUnique = (item: CatalogSearchItem) => {
+      if (seen.has(item.canonicalId)) return
+      seen.add(item.canonicalId)
+      merged.push(item)
+    }
+    for (const item of [...liveCatalogItems, ...extraItems]) {
+      pushUnique(item)
+      const spawned = spawnedMap[item.canonicalId]
+      if (spawned) {
+        for (const s of spawned) {
+          pushUnique(s)
+        }
+      }
+    }
+    return merged
+  }, [liveCatalogItems, extraItems, spawnedMap])
+
+  const handleLoadMore = async () => {
+    if (loadingMore || isCatalogFetching) return
+    const nextPage = page + 1
+    setLoadingMore(true)
+    try {
+      const res = await fetch(
+        `/api/catalog/search?category=${encodeURIComponent(formatFilter)}&q=${encodeURIComponent(debouncedSearch)}&page=${nextPage}`,
+      )
+      if (!res.ok) return
+      const data = (await res.json()) as { items: CatalogSearchItem[] }
+      if (data.items.length === 0) {
+        setHasMore(false)
+      } else {
+        setExtraItems((prev) => [...prev, ...data.items])
+        setPage(nextPage)
+        if (data.items.length < 8) {
+          setHasMore(false)
+        }
+      }
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  const handleRefreshCatalog = () => {
+    setRefreshNonce((prev) => prev + 1)
+  }
 
   const loadMusicKit = async (): Promise<void> => {
     if (typeof window === "undefined") return
@@ -609,11 +678,26 @@ export default function OnboardingFlow() {
   }
 
   const handleToggleSeed = (item: CatalogSearchItem) => {
+    const isAlreadySelected = selectedSeeds.some((x) => x.id === item.id)
     setSelectedSeeds((prev) =>
-      prev.some((x) => x.id === item.id)
-        ? prev.filter((x) => x.id !== item.id)
-        : [...prev, item],
+      isAlreadySelected ? prev.filter((x) => x.id !== item.id) : [...prev, item],
     )
+
+    if (!isAlreadySelected && !spawnedMap[item.canonicalId]) {
+      void fetch(
+        `/api/catalog/search?relatedCanonical=${encodeURIComponent(item.canonicalId)}&relatedTitle=${encodeURIComponent(item.title)}`,
+      )
+        .then((res) => (res.ok ? (res.json() as Promise<{ items: CatalogSearchItem[] }>) : null))
+        .then((data) => {
+          if (data && data.items.length > 0) {
+            setSpawnedMap((prev) => ({
+              ...prev,
+              [item.canonicalId]: data.items,
+            }))
+          }
+        })
+        .catch(() => {})
+    }
   }
 
   const totalSteps = 5
@@ -1045,13 +1129,8 @@ export default function OnboardingFlow() {
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
                       placeholder="Search real movies, TV shows, artists, albums, or books..."
-                      className="w-full pl-9 pr-9 py-2 rounded-full border border-border bg-card text-foreground text-xs sm:text-sm focus:outline-none focus:border-foreground"
+                      className="w-full pl-9 pr-4 py-2 rounded-full border border-border bg-card text-foreground text-xs sm:text-sm focus:outline-none focus:border-foreground"
                     />
-                    {isCatalogFetching && (
-                      <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                        <Ribbon size={16} />
-                      </div>
-                    )}
                   </div>
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
                     {(
@@ -1080,66 +1159,116 @@ export default function OnboardingFlow() {
                   </div>
                 </div>
 
-                {liveCatalogItems.length === 0 && isCatalogFetching ? (
-                  <div className="h-[340px] flex flex-col items-center justify-center gap-3">
-                    <Ribbon size={28} />
+                {isCatalogFetching ? (
+                  <div className="min-h-[320px] flex flex-col items-center justify-center gap-3">
+                    <Ribbon size={32} />
                     <span className="text-xs text-muted-foreground">
-                      Fetching live catalog…
+                      Loading catalog…
                     </span>
                   </div>
+                ) : displayedCatalogItems.length === 0 ? (
+                  <div className="min-h-[260px] flex flex-col items-center justify-center gap-3 text-center">
+                    <p className="text-sm text-muted-foreground">
+                      No items found for this filter.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleRefreshCatalog}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold bg-secondary text-foreground hover:bg-secondary/80 transition-colors cursor-pointer"
+                    >
+                      <RefreshCw className="size-3.5" />
+                      Refresh list
+                    </button>
+                  </div>
                 ) : (
-                  <motion.div
-                    layout
-                    className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 max-h-[380px] overflow-y-auto pr-1 py-1"
-                  >
-                    <AnimatePresence>
-                      {liveCatalogItems.map((item) => {
-                        const isPicked = selectedSeeds.some((x) => x.id === item.id)
-                        return (
-                          <motion.button
-                            layout
-                            key={item.id}
-                            type="button"
-                            initial={{ opacity: 0, scale: 0.9 }}
-                            animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.9 }}
-                            transition={{ type: "spring", stiffness: 360, damping: 28 }}
-                            onClick={() => handleToggleSeed(item)}
-                            className={`group relative rounded-2xl overflow-hidden text-left border-2 transition-all cursor-pointer aspect-[4/4.3] ${
-                              isPicked
-                                ? "border-foreground ring-2 ring-foreground/20 shadow-md"
-                                : "border-transparent hover:border-border"
-                            }`}
-                          >
-                            <img
-                              src={item.image}
-                              alt={item.title}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                            />
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/10" />
+                  <>
+                    <motion.div
+                      layout
+                      className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 py-1"
+                    >
+                      <AnimatePresence>
+                        {displayedCatalogItems.map((item) => {
+                          const isPicked = selectedSeeds.some((x) => x.id === item.id)
+                          return (
+                            <motion.button
+                              layout
+                              key={item.id}
+                              type="button"
+                              initial={{ opacity: 0, scale: 0.9 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={{ opacity: 0, scale: 0.9 }}
+                              transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                              onClick={() => handleToggleSeed(item)}
+                              className={`group relative rounded-2xl overflow-hidden text-left border-2 transition-all cursor-pointer aspect-[4/4.3] ${
+                                isPicked
+                                  ? "border-foreground ring-2 ring-foreground/20 shadow-md"
+                                  : "border-transparent hover:border-border"
+                              }`}
+                            >
+                              <img
+                                src={item.image}
+                                alt={item.title}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                              />
+                              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/10" />
 
-                            <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1">
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/60 text-white backdrop-blur-xs">
-                                {item.badge}
-                              </span>
-                              {isPicked && (
-                                <span className="size-6 rounded-full bg-white text-black flex items-center justify-center shadow-md">
-                                  <Check className="size-3.5" />
+                              <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1">
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/60 text-white backdrop-blur-xs">
+                                  {item.badge}
                                 </span>
-                              )}
-                            </div>
-
-                            <div className="absolute bottom-2.5 left-2.5 right-2.5 text-white">
-                              <div className="text-sm font-bold leading-tight truncate">
-                                {item.title}
+                                {isPicked && (
+                                  <span className="size-6 rounded-full bg-white text-black flex items-center justify-center shadow-md">
+                                    <Check className="size-3.5" />
+                                  </span>
+                                )}
                               </div>
-                              <div className="text-[11px] opacity-80 truncate">{item.subtitle}</div>
-                            </div>
-                          </motion.button>
-                        )
-                      })}
-                    </AnimatePresence>
-                  </motion.div>
+
+                              <div className="absolute bottom-2.5 left-2.5 right-2.5 text-white">
+                                {item.spawnedFrom && (
+                                  <div className="inline-flex items-center gap-1 px-2 py-0.5 mb-1 rounded-full bg-white/15 backdrop-blur-xs text-[10px] font-medium text-white/95 max-w-full truncate">
+                                    <Sparkles className="size-2.5 shrink-0" />
+                                    <span className="truncate">Near {item.spawnedFrom}</span>
+                                  </div>
+                                )}
+                                <div className="text-sm font-bold leading-tight truncate">
+                                  {item.title}
+                                </div>
+                                <div className="text-[11px] opacity-80 truncate">{item.subtitle}</div>
+                              </div>
+                            </motion.button>
+                          )
+                        })}
+                      </AnimatePresence>
+                    </motion.div>
+
+                    <div className="flex items-center justify-center gap-3 pt-2">
+                      {hasMore && (
+                        <button
+                          type="button"
+                          onClick={handleLoadMore}
+                          disabled={loadingMore}
+                          className="inline-flex items-center gap-2 px-5 py-2 rounded-full text-xs font-semibold bg-secondary text-foreground hover:bg-secondary/80 transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          {loadingMore ? (
+                            <>
+                              <Ribbon size={14} />
+                              Loading more…
+                            </>
+                          ) : (
+                            "Load more"
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleRefreshCatalog}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold border border-border bg-card text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                      >
+                        <RefreshCw className="size-3.5" />
+                        Refresh
+                      </button>
+                    </div>
+                  </>
                 )}
               </div>
             )}

@@ -104,28 +104,19 @@ export function PlatformLogo({ id, className = "size-6" }: { id: string; classNa
       )
     case "prime":
       return (
-        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
-          <rect width="24" height="24" rx="6" fill="#00A8E1" />
-          <path
-            d="M6.5 14.2c3.2 2.2 7.8 2.2 11 0M15.8 13.4l2.1.7-.7 2.1"
-            stroke="#fff"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <img
+          src="/logos/prime.webp"
+          alt="Prime Video"
+          className={`${className} rounded-md object-cover`}
+        />
       )
     case "criterion":
       return (
-        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
-          <rect width="24" height="24" rx="6" fill="#18181B" />
-          <path
-            d="M15.5 8.5a4.8 4.8 0 1 0 0 7"
-            stroke="#fff"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-        </svg>
+        <img
+          src="/logos/criterion.webp"
+          alt="Criterion"
+          className={`${className} rounded-md object-cover`}
+        />
       )
     case "goodreads":
       return (
@@ -146,16 +137,11 @@ export function PlatformLogo({ id, className = "size-6" }: { id: string; classNa
       )
     case "kindle":
       return (
-        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
-          <rect width="24" height="24" rx="6" fill="#1A1F2C" />
-          <path
-            d="M8.5 7v10M8.5 12.2l5.2-4.8M10.4 10.6l3.8 6.4"
-            stroke="#38BDF8"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <img
+          src="/logos/kindle.png"
+          alt="Kindle"
+          className={`${className} rounded-md object-contain bg-white`}
+        />
       )
     case "storygraph":
       return (

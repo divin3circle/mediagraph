@@ -13,15 +13,21 @@ export interface CatalogSearchItem {
   image: string
   overview?: string
   year?: string
+  spawnedFrom?: string
 }
 
-async function fetchTmdb(kind: "movie" | "tv", q: string, limit: number): Promise<CatalogSearchItem[]> {
+async function fetchTmdb(
+  kind: "movie" | "tv",
+  q: string,
+  limit: number,
+  page = 1,
+): Promise<CatalogSearchItem[]> {
   const token = process.env.TMDB_API_KEY
   if (!token) return []
 
   const url = q
-    ? `https://api.themoviedb.org/3/search/${kind}?query=${encodeURIComponent(q)}&include_adult=false&language=en-US&page=1`
-    : `https://api.themoviedb.org/3/trending/${kind}/week?language=en-US`
+    ? `https://api.themoviedb.org/3/search/${kind}?query=${encodeURIComponent(q)}&include_adult=false&language=en-US&page=${page}`
+    : `https://api.themoviedb.org/3/trending/${kind}/week?language=en-US&page=${page}`
 
   try {
     const res = await fetch(url, {
@@ -54,7 +60,11 @@ async function fetchTmdb(kind: "movie" | "tv", q: string, limit: number): Promis
           id: `tmdb-${kind}-${r.id}`,
           canonicalId: `tmdb:${kind}:${r.id}`,
           title,
-          subtitle: year ? `${kind === "tv" ? "TV Series" : "Film"} · ${year}` : kind === "tv" ? "TV Series" : "Film",
+          subtitle: year
+            ? `${kind === "tv" ? "TV Series" : "Film"} · ${year}`
+            : kind === "tv"
+              ? "TV Series"
+              : "Film",
           mediaType: "movie" as MediaType,
           badge: kind === "tv" ? "TV SHOW" : "MOVIE",
           image: `https://image.tmdb.org/t/p/w500${r.poster_path}`,
@@ -67,17 +77,84 @@ async function fetchTmdb(kind: "movie" | "tv", q: string, limit: number): Promis
   }
 }
 
+async function fetchTmdbRecommendations(
+  kind: "movie" | "tv",
+  tmdbId: string,
+  parentTitle: string,
+): Promise<CatalogSearchItem[]> {
+  const token = process.env.TMDB_API_KEY
+  if (!token) return []
+  try {
+    const res = await fetch(
+      `https://api.themoviedb.org/3/${kind}/${encodeURIComponent(tmdbId)}/recommendations?language=en-US&page=1`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          accept: "application/json",
+        },
+        next: { revalidate: 3600 },
+      },
+    )
+    if (!res.ok) return []
+    const data = (await res.json()) as {
+      results?: Array<{
+        id: number
+        title?: string
+        name?: string
+        poster_path?: string
+        release_date?: string
+        first_air_date?: string
+        overview?: string
+      }>
+    }
+    return (data.results ?? [])
+      .filter((r) => Boolean(r.poster_path))
+      .slice(0, 2)
+      .map((r) => {
+        const title = r.title || r.name || "Untitled"
+        const date = r.release_date || r.first_air_date || ""
+        const year = date ? date.slice(0, 4) : undefined
+        return {
+          id: `tmdb-${kind}-${r.id}`,
+          canonicalId: `tmdb:${kind}:${r.id}`,
+          title,
+          subtitle: year
+            ? `${kind === "tv" ? "TV Series" : "Film"} · ${year}`
+            : kind === "tv"
+              ? "TV Series"
+              : "Film",
+          mediaType: "movie" as MediaType,
+          badge: kind === "tv" ? "TV SHOW" : "MOVIE",
+          image: `https://image.tmdb.org/t/p/w500${r.poster_path}`,
+          overview: r.overview,
+          year,
+          spawnedFrom: parentTitle,
+        }
+      })
+  } catch {
+    return []
+  }
+}
+
 async function fetchItunes(
   kind: "music" | "artist",
   q: string,
   limit: number,
+  page = 1,
 ): Promise<CatalogSearchItem[]> {
-  const term = q || (kind === "artist" ? "Radiohead" : "electronic ambient soundtrack")
+  const defaultTerms = [
+    "electronic ambient soundtrack",
+    "indie dream pop",
+    "modern jazz synth",
+    "post rock instrumental",
+  ]
+  const term = q || (kind === "artist" ? "Radiohead" : defaultTerms[(page - 1) % defaultTerms.length])
   const entity = kind === "artist" ? "musicArtist" : "album"
+  const offset = Math.max(0, (page - 1) * limit)
 
   try {
     const res = await fetch(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=${entity}&limit=${limit}`,
+      `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=${entity}&limit=${limit}&offset=${offset}`,
       { next: { revalidate: 3600 } },
     )
     if (!res.ok) return []
@@ -94,7 +171,6 @@ async function fetchItunes(
     }
 
     if (kind === "artist") {
-      // Also fetch top album artwork for artists since musicArtist omits artworkUrl100
       const artists = (data.results ?? []).slice(0, limit)
       const enriched = await Promise.all(
         artists.map(async (art) => {
@@ -148,11 +224,11 @@ async function fetchItunes(
   }
 }
 
-async function fetchBooks(q: string, limit: number): Promise<CatalogSearchItem[]> {
-  const term = q || "dune sci fi"
+async function fetchBooks(q: string, limit: number, page = 1): Promise<CatalogSearchItem[]> {
+  const term = q || "science fiction literature"
   try {
     const res = await fetch(
-      `https://openlibrary.org/search.json?q=${encodeURIComponent(term)}&limit=${limit + 4}`,
+      `https://openlibrary.org/search.json?q=${encodeURIComponent(term)}&limit=${limit + 4}&page=${page}`,
       { next: { revalidate: 3600 } },
     )
     if (!res.ok) return []
@@ -187,28 +263,53 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
   const q = (searchParams.get("q") || "").trim()
   const category = (searchParams.get("category") || "all") as CatalogSearchCategory
+  const page = Math.max(1, Number(searchParams.get("page") || "1") || 1)
+  const relatedCanonical = searchParams.get("relatedCanonical") || ""
+  const relatedTitle = searchParams.get("relatedTitle") || ""
+
+  // Dynamic taste-graph spawns when user picks an item
+  if (relatedTitle) {
+    const tmdbMatch = relatedCanonical.match(/^tmdb:(movie|tv):(\d+)$/)
+    if (tmdbMatch) {
+      const recs = await fetchTmdbRecommendations(
+        tmdbMatch[1] as "movie" | "tv",
+        tmdbMatch[2],
+        relatedTitle,
+      )
+      if (recs.length > 0) return NextResponse.json({ items: recs })
+    }
+    const [bookSpawns, musicSpawns] = await Promise.all([
+      fetchBooks(relatedTitle, 1, 1),
+      fetchItunes("music", relatedTitle, 1, 1),
+    ])
+    const spawns = [...bookSpawns, ...musicSpawns].map((s) => ({
+      ...s,
+      spawnedFrom: relatedTitle,
+    }))
+    return NextResponse.json({ items: spawns.slice(0, 2) })
+  }
 
   if (category === "movie") {
-    return NextResponse.json({ items: await fetchTmdb("movie", q, 12) })
+    return NextResponse.json({ items: await fetchTmdb("movie", q, 8, page) })
   }
   if (category === "tv") {
-    return NextResponse.json({ items: await fetchTmdb("tv", q, 12) })
+    return NextResponse.json({ items: await fetchTmdb("tv", q, 8, page) })
   }
   if (category === "music") {
-    return NextResponse.json({ items: await fetchItunes("music", q, 12) })
+    return NextResponse.json({ items: await fetchItunes("music", q, 8, page) })
   }
   if (category === "artist") {
-    return NextResponse.json({ items: await fetchItunes("artist", q, 10) })
+    return NextResponse.json({ items: await fetchItunes("artist", q, 8, page) })
   }
   if (category === "book") {
-    return NextResponse.json({ items: await fetchBooks(q, 12) })
+    return NextResponse.json({ items: await fetchBooks(q, 8, page) })
   }
 
   const [movies, tv, music, books] = await Promise.all([
-    fetchTmdb("movie", q, 4),
-    fetchTmdb("tv", q, 3),
-    fetchItunes("music", q, 4),
-    fetchBooks(q, 4),
+    fetchTmdb("movie", q, 2, page),
+    fetchTmdb("tv", q, 2, page),
+    fetchItunes("music", q, 2, page),
+    fetchBooks(q, 2, page),
   ])
 
   return NextResponse.json({
