@@ -874,7 +874,7 @@ export default function MediaGraphLanding({
               {SLIDES.map((k, i) => (
                 <img
                   key={k}
-                  src={media?.slides[i] ?? pic(k)}
+                  src={pic(k)}
                   alt={i === slide ? SLIDE_META[i].title : ""}
                   className={i === slide ? "on" : ""}
                   width={1400}
@@ -1124,9 +1124,9 @@ export default function MediaGraphLanding({
                     <Svg d={ICON.play} size={8} fill="currentColor" stroke={0} /> Instant Capture
                   </span>
                   <div className="ea-pile" aria-hidden="true">
-                    <img src={media?.storyPile[0] ?? pic("b3")} alt="" width={150} height={150} />
-                    <img src={media?.storyPile[1] ?? pic("b1")} alt="" width={150} height={150} />
-                    <img src={media?.storyPile[2] ?? pic("a6")} alt="" width={150} height={150} />
+                    <img src={pic("b3")} alt="" width={150} height={150} />
+                    <img src={pic("b1")} alt="" width={150} height={150} />
+                    <img src={pic("a6")} alt="" width={150} height={150} />
                   </div>
                   <h3 className="ea-h4">01 — Universal Smart Capture</h3>
                   <p className="ea-small">
@@ -1138,7 +1138,7 @@ export default function MediaGraphLanding({
                 </article>
                 <article className="ea-bcard ea-img" data-rv>
                   <div className="ea-photo">
-                    <img src={media?.storyCircles ?? pic("c2")} alt="Social Circles & Group Consensus" width={550} height={300} />
+                    <img src={pic("c2")} alt="Social Circles & Group Consensus" width={550} height={300} />
                   </div>
                   <h3 className="ea-h4">03 — Social Circles & Consensus Picker</h3>
                   <p className="ea-small">
@@ -1152,7 +1152,7 @@ export default function MediaGraphLanding({
               <div className="ea-col ea-col-r">
                 <article className="ea-bcard ea-img" data-rv>
                   <div className="ea-photo ea-blueph">
-                    <img src={media?.storySoundtracks ?? pic("c1")} alt="Cross-Media Vibe & Soundtrack Matcher" width={550} height={300} />
+                    <img src={pic("c1")} alt="Cross-Media Vibe & Soundtrack Matcher" width={550} height={300} />
                   </div>
                   <h3 className="ea-h4">02 — Reading Soundtracks & Vibe Matcher</h3>
                   <p className="ea-small">
@@ -1264,12 +1264,12 @@ export default function MediaGraphLanding({
             {WALL.map((k, i) =>
               k ? (
                 <div key={k} ref={(el) => { wall.current[i] = el }} className="ea-wall" aria-hidden="true">
-                  <img src={media?.wallArtists[i > 7 ? i - 1 : i] ?? pic(k)} alt="" width={195} height={210} />
+                  <img src={pic(k)} alt="" width={195} height={210} />
                 </div>
               ) : null,
             )}
             <div ref={banner} className="ea-orange">
-              <img src={media?.duneBanner ?? pic("muse")} alt="Featured Taste Node — Dune & Apollo" width={780} height={920} />
+              <img src={pic("muse")} alt="Featured Taste Node — Dune & Apollo" width={780} height={920} />
               <div className="ea-orange-ui">
                 <button
                   type="button"
@@ -1281,7 +1281,7 @@ export default function MediaGraphLanding({
                   Save Node
                 </button>
                 <div className="ea-by">
-                  <img src={media?.curatorAvatar ?? pic("v4")} alt="" width={28} height={28} />
+                  <img src={pic("v4")} alt="" width={28} height={28} />
                   <span>
                     <b>Arrakis Reading Score</b>
                     <small>Curated Pairing</small>
@@ -1385,7 +1385,7 @@ export default function MediaGraphLanding({
         <section className="ea-sec ea-duo" aria-label="Get Started">
           <div className="ea-wrap ea-duo-grid">
             <article className="ea-meet" data-rv>
-              <img src={media?.duoVault ?? pic("meet")} alt="Personal Taste Vault" width={590} height={650} />
+              <img src={pic("meet")} alt="Personal Taste Vault" width={590} height={650} />
               <div>
                 <Svg d={ICON.spark} size={14} />
                 <h3 className="ea-h3">
@@ -1402,7 +1402,7 @@ export default function MediaGraphLanding({
               </div>
             </article>
             <article className="ea-arch" data-rv>
-              <img src={media?.duoWatchlist ?? pic("archive")} alt="Social Circles & Consensus" width={575} height={650} />
+              <img src={pic("archive")} alt="Social Circles & Consensus" width={575} height={650} />
               <div>
                 <Svg d={ICON.grid} size={14} />
                 <h3 className="ea-h3">
