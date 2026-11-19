@@ -109,3 +109,48 @@ body {
   accent-color: #189e52;
   cursor: pointer;
 }
+
+@keyframes lsv-breathe {
+  to {
+    opacity: 0.35;
+  }
+}
+
+@keyframes lsv-ribbon-sway {
+  0%,
+  100% {
+    transform: translateX(calc(3 / 14 * 100%));
+  }
+  50% {
+    transform: translateX(calc(-3 / 14 * 100%));
+  }
+}
+
+.lsv {
+  display: inline-grid;
+  place-items: center;
+  width: var(--lsv-size, 20px);
+  height: var(--lsv-size, 20px);
+  flex-shrink: 0;
+}
+
+.lsv-ribbon {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: calc(var(--lsv-size, 20px) * 0.14) 0;
+}
+
+.lsv-ribbon > span {
+  display: block;
+  width: calc(var(--lsv-size, 20px) * 0.72);
+  height: calc(var(--lsv-size, 20px) * 0.16);
+  border-radius: 9999px;
+  background: currentColor;
+  animation:
+    lsv-ribbon-sway calc(var(--_duration, 1600ms) * 0.5) ease-in-out infinite,
+    lsv-breathe calc(var(--_duration, 1600ms) * 0.5) ease-in-out infinite alternate;
+  animation-delay: calc(var(--i, 0) * -220ms);
+  animation-play-state: var(--_play-state, running);
+}

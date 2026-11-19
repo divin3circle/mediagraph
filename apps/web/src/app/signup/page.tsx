@@ -7,11 +7,13 @@ import { HERO_AUTH_IMAGE, mediaGraphTestimonials } from "@/components/ui/sign-in
 import { registerWithEmail, signInWithGoogleAccount } from "@/lib/firebase";
 import { ensureUserProfile } from "@/lib/userProfile";
 import { useAuth } from "@/hooks/useAuth";
+import { useToast } from "@/components/ui/ToastProvider";
 
 export default function SignUpRoutePage() {
   const router = useRouter();
   const { user, profile, loading: authLoading } = useAuth();
-  const [loading, setLoading] = useState(false);
+  const { showToast } = useToast();
+  const [loadingProvider, setLoadingProvider] = useState<"email" | "google" | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -29,35 +31,39 @@ export default function SignUpRoutePage() {
     const password = String(formData.get("password") || "");
 
     if (!email || !password) {
-      setErrorMessage("Please fill in your email and password.");
+      const msg = "Please fill in your email and password.";
+      setErrorMessage(msg);
+      showToast({ title: "Missing fields", description: msg, variant: "destructive" });
       return;
     }
 
-    setLoading(true);
+    setLoadingProvider("email");
     try {
       const sessionUser = await registerWithEmail(email, password, displayName);
       await ensureUserProfile(sessionUser);
       router.replace("/onboarding");
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Unable to create account.");
+      const msg = err instanceof Error ? err.message : "Unable to create account.";
+      setErrorMessage(msg);
+      showToast({ title: "Sign-up failed", description: msg, variant: "destructive" });
     } finally {
-      setLoading(false);
+      setLoadingProvider(null);
     }
   };
 
   const handleGoogleSignIn = async () => {
     setErrorMessage(null);
-    setLoading(true);
+    setLoadingProvider("google");
     try {
       const sessionUser = await signInWithGoogleAccount();
       const userProfile = await ensureUserProfile(sessionUser);
       router.replace(userProfile.onboardingCompleted ? "/dashboard" : "/onboarding");
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Google Sign-In could not be completed.",
-      );
+      const msg = err instanceof Error ? err.message : "Google Sign-In could not be completed.";
+      setErrorMessage(msg);
+      showToast({ title: "Google Sign-In failed", description: msg, variant: "destructive" });
     } finally {
-      setLoading(false);
+      setLoadingProvider(null);
     }
   };
 
@@ -67,9 +73,9 @@ export default function SignUpRoutePage() {
       title={<span className="font-light text-foreground tracking-tighter">Start mapping</span>}
       description="Create your private taste vault and connect movies, books, and music."
       submitLabel="Create Account"
-      heroImageSrc="https://kedhar-components.pages.dev/easel-showcase-template/muse.webp"
+      heroImageSrc={HERO_AUTH_IMAGE}
       testimonials={mediaGraphTestimonials}
-      isLoading={loading}
+      loadingProvider={loadingProvider}
       errorMessage={errorMessage}
       onSignIn={handleSignUp}
       onGoogleSignIn={handleGoogleSignIn}

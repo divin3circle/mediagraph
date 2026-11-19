@@ -3,6 +3,7 @@
 import React, { useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/hooks/useAuth"
+import Ribbon from "@/components/ui/ribbon"
 
 export interface RequireAuthProps {
   children: React.ReactNode
@@ -31,7 +32,7 @@ export default function RequireAuth({
     return (
       <div className="min-h-dvh w-full bg-background text-foreground flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
-          <div className="size-6 rounded-full border-2 border-foreground/20 border-t-foreground animate-spin" />
+          <Ribbon size={32} />
           <span className="text-xs font-medium text-muted-foreground tracking-wide">
             Checking session…
           </span>

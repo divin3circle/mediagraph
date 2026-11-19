@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Eye, EyeOff, Moon, Sun } from "lucide-react";
+import Ribbon from "@/components/ui/ribbon";
 
 // --- HELPER COMPONENTS (ICONS) ---
 
@@ -32,6 +33,7 @@ export interface SignInPageProps {
   mode?: "signin" | "signup";
   submitLabel?: string;
   isLoading?: boolean;
+  loadingProvider?: "email" | "google" | null;
   errorMessage?: string | null;
   statusMessage?: string | null;
   onSignIn?: (event: React.FormEvent<HTMLFormElement>) => void;
@@ -69,6 +71,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({
   mode = "signin",
   submitLabel,
   isLoading = false,
+  loadingProvider = null,
   errorMessage,
   statusMessage,
   onSignIn,
@@ -224,12 +227,17 @@ export const SignInPage: React.FC<SignInPageProps> = ({
 
               <button
                 type="submit"
-                disabled={isLoading}
-                className="animate-element animate-delay-600 w-full cursor-pointer rounded-2xl bg-primary py-4 font-medium text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50"
+                disabled={Boolean(isLoading || loadingProvider)}
+                className="animate-element animate-delay-600 w-full cursor-pointer rounded-2xl bg-primary py-4 font-medium text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-45 disabled:cursor-not-allowed flex items-center justify-center gap-2.5"
               >
-                {isLoading
-                  ? "Please wait..."
-                  : submitLabel || (mode === "signup" ? "Create Account" : "Sign In")}
+                {loadingProvider === "email" || (isLoading && !loadingProvider) ? (
+                  <>
+                    <Ribbon size={18} />
+                    <span>{mode === "signup" ? "Creating account..." : "Signing in..."}</span>
+                  </>
+                ) : (
+                  submitLabel || (mode === "signup" ? "Create Account" : "Sign In")
+                )}
               </button>
             </form>
 
@@ -243,11 +251,20 @@ export const SignInPage: React.FC<SignInPageProps> = ({
             <button
               type="button"
               onClick={onGoogleSignIn}
-              disabled={isLoading}
-              className="animate-element animate-delay-800 w-full cursor-pointer flex items-center justify-center gap-3 border border-border rounded-2xl py-4 hover:bg-secondary transition-colors disabled:opacity-50"
+              disabled={Boolean(isLoading || loadingProvider)}
+              className="animate-element animate-delay-800 w-full cursor-pointer flex items-center justify-center gap-3 border border-border rounded-2xl py-4 hover:bg-secondary transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
             >
-              <GoogleIcon />
-              Continue with Google
+              {loadingProvider === "google" ? (
+                <>
+                  <Ribbon size={18} />
+                  <span>Connecting Google...</span>
+                </>
+              ) : (
+                <>
+                  <GoogleIcon />
+                  <span>Continue with Google</span>
+                </>
+              )}
             </button>
 
             <p className="animate-element animate-delay-900 text-center text-sm text-muted-foreground">

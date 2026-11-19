@@ -31,6 +31,7 @@ import GlideSelect from "@/components/ui/GlideSelect"
 import { useThemeMode } from "@/hooks/useThemeMode"
 import { useAppConfig } from "@/hooks/useAppConfig"
 import { useAuth } from "@/hooks/useAuth"
+import { useToast } from "@/components/ui/ToastProvider"
 import { updateUserProfile } from "@/lib/userProfile"
 import { STORAGE_KEYS, writeStorageJson } from "@/lib/storage"
 import { FOR_YOU_ITEMS, type ForYouRecommendation } from "@/mock/forYouData"
@@ -51,9 +52,10 @@ const DASHBOARD_NOTCH_ITEMS: NotchItemData[] = [
 
 export default function MediaGraphDashboard() {
   const router = useRouter()
-  const { user, profile, signOut } = useAuth()
+  const { user, profile, refreshProfile, signOut } = useAuth()
   const { isDark: dark, toggleTheme } = useThemeMode()
   const { config, updateConfig, resetWorkspace } = useAppConfig()
+  const { showToast: showHaloToast } = useToast()
   const [activeNavId, setActiveNavId] = useState<string>("foryou")
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [workspaceVersion, setWorkspaceVersion] = useState(0)
@@ -71,13 +73,9 @@ export default function MediaGraphDashboard() {
     "rec-dune-book": ["Read chapters 4–8 with Brian Eno's 'An Ending (Ascent)' on loop."],
   })
   const [newComment, setNewComment] = useState<string>("")
-  const [toastMessage, setToastMessage] = useState<string | null>(null)
 
   const showToast = (msg: string) => {
-    setToastMessage(msg)
-    window.setTimeout(() => {
-      setToastMessage((prev) => (prev === msg ? null : prev))
-    }, 2400)
+    showHaloToast({ title: msg, variant: "default" })
   }
 
   const filteredItems = useMemo(() => {
@@ -178,7 +176,18 @@ export default function MediaGraphDashboard() {
         highlightColor={dark ? "#a1a1aa" : "#3f3f46"}
         textColor={dark ? "#18181b" : "#f4f4f5"}
         accentColor="#10b981"
-        triggerContent={<User className="size-3.5" />}
+        triggerContent={
+          user?.photoURL ? (
+            <img
+              src={user.photoURL}
+              alt={profile?.displayName || user.displayName || "Profile"}
+              className="size-full rounded-full object-cover"
+              referrerPolicy="no-referrer"
+            />
+          ) : (
+            <User className="size-3.5" />
+          )
+        }
         options={[
           { value: "settings", label: "Account Settings", tag: profile?.displayName?.split(" ")[0] || "Prefs" },
           { value: "pricing", label: "Pricing & Plan", tag: profile?.plan === "pro" ? "Pro" : "Free" },
@@ -664,22 +673,18 @@ export default function MediaGraphDashboard() {
           </>
         )}
 
-        {/* Subtle Floating Toast Feedback */}
-        <AnimatePresence>
-          {toastMessage && (
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 20 }}
-              className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 text-xs font-semibold shadow-xl border border-white/15"
-            >
-              {toastMessage}
-            </motion.div>
-          )}
-        </AnimatePresence>
         <SettingsModal
           open={settingsOpen}
           onClose={() => setSettingsOpen(false)}
+          displayName={profile?.displayName || user?.displayName || ""}
+          email={user?.email}
+          plan={profile?.plan ?? "explorer"}
+          onSaveDisplayName={async (name) => {
+            if (!user) return
+            await updateUserProfile(user.uid, { displayName: name })
+            await refreshProfile()
+            showToast(`Updated display name to ${name}`)
+          }}
           config={config}
           onUpdateConfig={(patch) => {
             updateConfig(patch)
