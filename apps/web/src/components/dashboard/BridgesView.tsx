@@ -12,16 +12,15 @@ import {
   X,
 } from "lucide-react"
 import {
-  generateCrossMediaMatches,
   SEED_LIBRARY_ITEMS,
   type CrossMediaMatch,
   type LibraryItem,
   type MediaType,
 } from "@media-graph/shared"
-import { getFirebaseServices } from "@/lib/firebase"
 import { useThemeMode } from "@/hooks/useThemeMode"
 import { useAuth } from "@/hooks/useAuth"
 import { subscribeLibrary, upsertLibraryItem } from "@/lib/vaultStore"
+import { fetchVectorRecommendations } from "@/lib/recommendClient"
 import Antigravity from "@/components/ui/Antigravity"
 import EmptyState from "@/components/ui/EmptyState"
 import SoundtrackPromptInput, {
@@ -72,12 +71,13 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
     setLoading(true)
     setHoveredId(null)
     try {
-      const { app } = getFirebaseServices()
-      const enriched = twist
-        ? { ...item, moodSummary: `${item.moodSummary} (Bridge twist: ${twist})` }
-        : item
-      const res = await generateCrossMediaMatches(enriched, format, app, "prefer_cloud")
-      const nodes: BridgeNode[] = res.data.slice(0, 4).map((m, idx) => {
+      const res = await fetchVectorRecommendations({
+        sourceItem: item,
+        targetFormat: format,
+        routingMode: "prefer_cloud",
+        tweakNote: twist,
+      })
+      const nodes: BridgeNode[] = res.matches.slice(0, 4).map((m, idx) => {
         const pos = ORBIT_POSITIONS[idx % ORBIT_POSITIONS.length]
         return {
           ...m,

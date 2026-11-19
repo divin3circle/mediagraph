@@ -13,16 +13,15 @@ import {
   Trash2,
 } from "lucide-react"
 import {
-  generateCrossMediaMatches,
   SEED_LIBRARY_ITEMS,
   type CrossMediaMatch,
   type HybridRoutingMode,
   type LibraryItem,
 } from "@media-graph/shared"
-import { getFirebaseServices } from "@/lib/firebase"
 import { useThemeMode } from "@/hooks/useThemeMode"
 import { useAuth } from "@/hooks/useAuth"
 import { subscribeLibrary, upsertPlaylist, type VaultPlaylist } from "@/lib/vaultStore"
+import { fetchVectorRecommendations } from "@/lib/recommendClient"
 import GradualBlur from "@/components/ui/GradualBlur"
 import InfiniteMenu, { type InfiniteMenuItem } from "@/components/ui/InfiniteMenu"
 import EmptyState from "@/components/ui/EmptyState"
@@ -105,12 +104,13 @@ export default function SoundtracksView({
     setGenerating(true)
     setSavedToVault(false)
     try {
-      const { app } = getFirebaseServices()
-      const enrichedItem = tweakNote
-        ? { ...item, moodSummary: `${item.moodSummary} (Refinement: ${tweakNote})` }
-        : item
-      const res = await generateCrossMediaMatches(enrichedItem, "music", app, mode)
-      const built = buildInitialTracks(item, res.data)
+      const res = await fetchVectorRecommendations({
+        sourceItem: item,
+        targetFormat: "music",
+        routingMode: mode,
+        tweakNote,
+      })
+      const built = buildInitialTracks(item, res.matches)
       setTracks(built)
       if (tweakNote) {
         onNotify(`Tuned soundtrack for "${item.title}"`)
