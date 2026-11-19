@@ -657,7 +657,10 @@ export default function OnboardingFlow() {
           developerToken: data.developerToken,
           app: { name: "Media Graph", build: "1.0.0" },
         })
-        await instance.authorize()
+        const userToken = await instance.authorize()
+        if (!userToken) {
+          throw new Error("No Apple Music user token returned")
+        }
       }
 
       setConnectedMusic((prev) => [...prev, platform.id])
@@ -668,8 +671,9 @@ export default function OnboardingFlow() {
       })
     } catch {
       showToast({
-        title: "Apple Music authorization cancelled",
-        description: "You can connect anytime from onboarding or settings.",
+        title: "Apple Music not connected",
+        description:
+          "Apple requires an active Apple Music subscription on the signed-in Apple ID to authorize library access. You can skip this and pick music in the last step.",
         variant: "destructive",
       })
     } finally {
@@ -1320,10 +1324,20 @@ export default function OnboardingFlow() {
           <button
             type="button"
             onClick={goNext}
-            className="inline-flex items-center justify-center gap-1.5 h-10 px-6 rounded-full bg-foreground text-background hover:opacity-90 text-xs sm:text-sm font-medium transition-opacity cursor-pointer"
+            disabled={finishMutation.isPending}
+            className="inline-flex items-center justify-center gap-2 h-10 px-6 rounded-full bg-foreground text-background hover:opacity-90 text-xs sm:text-sm font-medium transition-opacity cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
           >
-            <span>{step === totalSteps - 1 ? "Finish" : "Continue"}</span>
-            <ChevronRight className="size-4" />
+            {step === totalSteps - 1 && finishMutation.isPending ? (
+              <>
+                <Ribbon size={15} />
+                <span>Saving…</span>
+              </>
+            ) : (
+              <>
+                <span>{step === totalSteps - 1 ? "Finish" : "Continue"}</span>
+                <ChevronRight className="size-4" />
+              </>
+            )}
           </button>
         </div>
       </div>
