@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { AnimatePresence, motion } from "framer-motion"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowUpRight,
   Bookmark,
@@ -19,21 +20,30 @@ import {
   Pause,
   Play,
   Plus,
+  RefreshCw,
   Share2,
   Sparkles,
   Sun,
   User,
   Users,
 } from "lucide-react"
-import { SEED_LIBRARY_ITEMS } from "@media-graph/shared"
+import { SEED_LIBRARY_ITEMS, type LibraryItem } from "@media-graph/shared"
 import { NotchNav, type NotchItemData } from "@/components/ui/adaptive-notch-navigation-bar"
 import GlideSelect from "@/components/ui/GlideSelect"
+import Ribbon from "@/components/ui/ribbon"
 import { useThemeMode } from "@/hooks/useThemeMode"
 import { useAppConfig } from "@/hooks/useAppConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useToast } from "@/components/ui/ToastProvider"
 import { updateUserProfile } from "@/lib/userProfile"
-import { STORAGE_KEYS, writeStorageJson } from "@/lib/storage"
+import { readStorageJson, STORAGE_KEYS, writeStorageJson } from "@/lib/storage"
+import {
+  computeSeedHash,
+  getCachedForYou,
+  saveCachedForYou,
+  type ForYouCacheBundle,
+} from "@/lib/forYouCache"
+import { upsertLibraryItem } from "@/lib/vaultStore"
 import { FOR_YOU_ITEMS, type ForYouRecommendation } from "@/mock/forYouData"
 import VaultView from "./VaultView"
 import SoundtracksView from "./SoundtracksView"
@@ -50,8 +60,85 @@ const DASHBOARD_NOTCH_ITEMS: NotchItemData[] = [
   { id: "bridges", label: "Vibe Bridges", icon: Compass },
 ]
 
+function ForYouBentoSkeleton() {
+  return (
+    <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3.5 min-h-[540px] animate-pulse">
+      {/* Left Column Skeleton */}
+      <div className="lg:col-span-6 xl:col-span-5 flex flex-col gap-3.5 order-2 lg:order-1">
+        <div className="grid grid-cols-12 gap-3 min-h-[170px] sm:min-h-[190px]">
+          <div className="col-span-7 sm:col-span-8 rounded-[24px] sm:rounded-[26px] bg-card border border-border p-4 flex flex-col justify-between">
+            <div className="flex items-center gap-1.5">
+              <div className="h-5 w-16 rounded-full bg-secondary" />
+              <div className="h-5 w-20 rounded-full bg-secondary" />
+            </div>
+            <div className="h-5 w-32 rounded-full bg-secondary" />
+          </div>
+          <div className="col-span-5 sm:col-span-4 flex flex-col gap-3">
+            <div className="flex-1 rounded-[22px] sm:rounded-[24px] bg-card border border-border p-3 flex flex-col items-center justify-center gap-2">
+              <div className="h-8 w-16 rounded-lg bg-secondary" />
+              <div className="h-3 w-20 rounded bg-secondary" />
+            </div>
+            <div className="flex-1 rounded-[22px] sm:rounded-[24px] bg-card border border-border p-3 flex items-center justify-center">
+              <div className="h-7 w-16 rounded bg-secondary" />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex-1 rounded-[28px] bg-card border border-border p-6 sm:p-7 flex flex-col justify-between min-h-[340px]">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="h-3 w-28 rounded bg-secondary" />
+              <div className="h-5 w-16 rounded-full bg-secondary" />
+            </div>
+            <div className="h-9 w-3/4 rounded-xl bg-secondary" />
+            <div className="space-y-2 pt-2">
+              <div className="h-3.5 w-full rounded bg-secondary" />
+              <div className="h-3.5 w-11/12 rounded bg-secondary" />
+              <div className="h-3.5 w-4/5 rounded bg-secondary" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 my-5">
+            <div className="sm:col-span-5 space-y-2">
+              <div className="h-3 w-20 rounded bg-secondary" />
+              <div className="h-3.5 w-28 rounded bg-secondary" />
+              <div className="h-3.5 w-24 rounded bg-secondary" />
+              <div className="h-3.5 w-28 rounded bg-secondary" />
+            </div>
+            <div className="sm:col-span-7 flex gap-2.5">
+              <div className="w-22 h-20 rounded-[22px] bg-secondary" />
+              <div className="flex-1 h-20 rounded-[22px] bg-secondary" />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-1">
+            <div className="h-9 w-36 rounded-full bg-secondary" />
+            <div className="h-4 w-16 rounded bg-secondary" />
+          </div>
+        </div>
+      </div>
+
+      {/* Right Column Poster Skeleton */}
+      <div className="lg:col-span-6 xl:col-span-7 order-1 lg:order-2 rounded-[28px] bg-card border border-border min-h-[380px] lg:min-h-[540px] p-5 flex flex-col justify-between">
+        <div className="flex items-center justify-between">
+          <div className="h-8 w-28 rounded-full bg-secondary" />
+          <div className="flex gap-2">
+            <div className="size-9 rounded-full bg-secondary" />
+            <div className="size-9 rounded-full bg-secondary" />
+          </div>
+        </div>
+        <div className="flex items-end justify-between gap-4">
+          <div className="h-10 w-40 rounded-full bg-secondary" />
+          <div className="h-10 w-32 rounded-full bg-secondary" />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function MediaGraphDashboard() {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const { user, profile, refreshProfile, signOut } = useAuth()
   const { isDark: dark, toggleTheme } = useThemeMode()
   const { config, updateConfig, resetWorkspace } = useAppConfig()
@@ -78,17 +165,124 @@ export default function MediaGraphDashboard() {
     showHaloToast({ title: msg, variant: "default" })
   }
 
+  const uid = user?.uid ?? "guest"
+
+  const seedContext = useMemo(() => {
+    const library = readStorageJson<LibraryItem[]>(STORAGE_KEYS.LIBRARY, [])
+    const onboardingSeeds = library.filter((item) =>
+      item.vibeTags?.includes("onboarding-seed"),
+    )
+    const activeSeeds = (onboardingSeeds.length > 0 ? onboardingSeeds : library).slice(0, 8)
+    const seeds = activeSeeds.map((s) => ({
+      title: s.title,
+      creator: s.creator,
+      mediaType: s.mediaType,
+    }))
+    const connectedPlatforms = profile?.connectedPlatforms ?? []
+    const seedHash = computeSeedHash(seeds, connectedPlatforms)
+    return { seeds, connectedPlatforms, seedHash }
+  }, [profile?.connectedPlatforms, workspaceVersion])
+
+  const {
+    data: forYouBundle,
+    isLoading: isForYouLoading,
+    isFetching: isForYouFetching,
+  } = useQuery<ForYouCacheBundle>({
+    queryKey: ["for-you", uid, seedContext.seedHash],
+    staleTime: 30 * 60 * 1000,
+    gcTime: 60 * 60 * 1000,
+    queryFn: async () => {
+      const cached = await getCachedForYou(uid, seedContext.seedHash)
+      if (cached) return cached
+
+      const res = await fetch("/api/for-you", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          seeds: seedContext.seeds,
+          connectedPlatforms: seedContext.connectedPlatforms,
+        }),
+      })
+      if (!res.ok) {
+        return {
+          uid,
+          seedHash: seedContext.seedHash,
+          items: FOR_YOU_ITEMS,
+          source: "fallback" as const,
+          generatedAt: Date.now(),
+        }
+      }
+      const data = (await res.json()) as {
+        source: "gemini" | "fallback"
+        generatedAt: number
+        items: ForYouRecommendation[]
+      }
+      const bundle: ForYouCacheBundle = {
+        uid,
+        seedHash: seedContext.seedHash,
+        items: data.items.length > 0 ? data.items : FOR_YOU_ITEMS,
+        source: data.source,
+        generatedAt: data.generatedAt,
+      }
+      await saveCachedForYou(bundle)
+      return bundle
+    },
+  })
+
+  const refreshForYouMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/for-you", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          seeds: seedContext.seeds,
+          connectedPlatforms: seedContext.connectedPlatforms,
+        }),
+      })
+      if (!res.ok) throw new Error("Failed to refresh recommendations")
+      const data = (await res.json()) as {
+        source: "gemini" | "fallback"
+        generatedAt: number
+        items: ForYouRecommendation[]
+      }
+      const bundle: ForYouCacheBundle = {
+        uid,
+        seedHash: seedContext.seedHash,
+        items: data.items.length > 0 ? data.items : FOR_YOU_ITEMS,
+        source: data.source,
+        generatedAt: data.generatedAt,
+      }
+      await saveCachedForYou(bundle)
+      return bundle
+    },
+    onSuccess: (bundle) => {
+      queryClient.setQueryData(["for-you", uid, seedContext.seedHash], bundle)
+      setCurrentIndex(0)
+      showToast("Curated a fresh For You mix from your taste graph")
+    },
+    onError: () => {
+      showToast("Could not refresh right now — keeping cached picks")
+    },
+  })
+
+  const activeForYouPool = useMemo(
+    () => forYouBundle?.items ?? [],
+    [forYouBundle],
+  )
+
   const filteredItems = useMemo(() => {
+    if (activeForYouPool.length === 0) return []
     if (formatFilter === "all") {
-      const preferred = FOR_YOU_ITEMS.filter((item) =>
+      const preferred = activeForYouPool.filter((item) =>
         config.preferredFormats.includes(item.mediaType),
       )
-      return preferred.length > 0 ? preferred : FOR_YOU_ITEMS
+      return preferred.length > 0 ? preferred : activeForYouPool
     }
-    return FOR_YOU_ITEMS.filter((item) => item.mediaType === formatFilter)
-  }, [formatFilter, config.preferredFormats])
+    const byFormat = activeForYouPool.filter((item) => item.mediaType === formatFilter)
+    return byFormat.length > 0 ? byFormat : activeForYouPool
+  }, [activeForYouPool, formatFilter, config.preferredFormats])
 
-  const activeItem = filteredItems[currentIndex % filteredItems.length] || FOR_YOU_ITEMS[0]
+  const activeItem = filteredItems[currentIndex % Math.max(1, filteredItems.length)] || FOR_YOU_ITEMS[0]
 
   const handlePrev = () => {
     setCurrentIndex((prev) => (prev - 1 + filteredItems.length) % filteredItems.length)
@@ -118,6 +312,22 @@ export default function MediaGraphDashboard() {
     setSavedListIds((prev) => {
       const exists = prev.includes(item.id)
       const next = exists ? prev.filter((x) => x !== item.id) : [...prev, item.id]
+      if (!exists) {
+        void upsertLibraryItem(uid, {
+          id: `vault-${item.id}`,
+          canonicalId: item.id,
+          title: item.title,
+          creator: item.creatorName,
+          mediaType: item.mediaType,
+          coverUrl: item.heroImage,
+          vibeTags: [item.eyebrow.toLowerCase(), "for-you"],
+          moodSummary: item.synopsis,
+          curatorNote: item.matchReason,
+          pacing: "measured",
+          inferenceSource: "cloud",
+          createdAt: Date.now(),
+        })
+      }
       showToast(exists ? `Removed "${item.title}"` : `✓ ${item.addedButtonLabel}: "${item.title}"`)
       return next
     })
@@ -260,43 +470,69 @@ export default function MediaGraphDashboard() {
             ))}
 
             <span className="hidden md:inline-flex items-center gap-1.5 ml-2 text-xs text-muted-foreground">
-              • {activeItem.matchReason}
+              {isForYouLoading || refreshForYouMutation.isPending ? (
+                <>
+                  <Ribbon size={14} />
+                  <span>Curating your personal taste graph…</span>
+                </>
+              ) : (
+                <>• {activeItem.matchReason}</>
+              )}
             </span>
           </div>
 
-          {/* Item Switcher Thumbnails + Arrows */}
+          {/* Item Switcher Thumbnails + Refresh + Arrows */}
           <div className="flex items-center gap-2">
-            <div className="hidden sm:flex items-center gap-1.5 mr-1">
-              {filteredItems.map((item, idx) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setCurrentIndex(idx)}
-                  title={item.title}
-                  className={`relative h-7 rounded-full overflow-hidden transition-all cursor-pointer border ${
-                    idx === currentIndex % filteredItems.length
-                      ? "w-14 border-foreground ring-2 ring-foreground/20"
-                      : "w-7 border-transparent opacity-60 hover:opacity-100"
-                  }`}
-                >
-                  <img src={item.heroImage} alt={item.title} className="w-full h-full object-cover" />
-                </button>
-              ))}
-            </div>
+            {!isForYouLoading && !refreshForYouMutation.isPending && (
+              <div className="hidden sm:flex items-center gap-1.5 mr-1">
+                {filteredItems.map((item, idx) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setCurrentIndex(idx)}
+                    title={item.title}
+                    className={`relative h-7 rounded-full overflow-hidden transition-all cursor-pointer border ${
+                      idx === currentIndex % filteredItems.length
+                        ? "w-14 border-foreground ring-2 ring-foreground/20"
+                        : "w-7 border-transparent opacity-60 hover:opacity-100"
+                    }`}
+                  >
+                    <img src={item.heroImage} alt={item.title} className="w-full h-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => refreshForYouMutation.mutate()}
+              disabled={refreshForYouMutation.isPending || isForYouFetching}
+              title="Refresh AI For You Mix"
+              aria-label="Refresh AI For You Mix"
+              className="size-8 rounded-full border border-border bg-card flex items-center justify-center hover:bg-secondary transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {refreshForYouMutation.isPending ? (
+                <Ribbon size={14} />
+              ) : (
+                <RefreshCw className="size-3.5" />
+              )}
+            </button>
 
             <button
               type="button"
               onClick={handlePrev}
+              disabled={filteredItems.length <= 1}
               aria-label="Previous recommendation"
-              className="size-8 rounded-full border border-border bg-card flex items-center justify-center hover:bg-secondary transition-colors cursor-pointer"
+              className="size-8 rounded-full border border-border bg-card flex items-center justify-center hover:bg-secondary transition-colors cursor-pointer disabled:opacity-40"
             >
               <ChevronLeft className="size-4" />
             </button>
             <button
               type="button"
               onClick={handleNext}
+              disabled={filteredItems.length <= 1}
               aria-label="Next recommendation"
-              className="size-8 rounded-full border border-border bg-card flex items-center justify-center hover:bg-secondary transition-colors cursor-pointer"
+              className="size-8 rounded-full border border-border bg-card flex items-center justify-center hover:bg-secondary transition-colors cursor-pointer disabled:opacity-40"
             >
               <ChevronRight className="size-4" />
             </button>
@@ -306,6 +542,9 @@ export default function MediaGraphDashboard() {
         {/* ================================================================= */}
         {/* MAIN EDITORIAL BENTO SHOWCASE (Media Image Left, Details Right)   */}
         {/* ================================================================= */}
+        {isForYouLoading || refreshForYouMutation.isPending || filteredItems.length === 0 ? (
+          <ForYouBentoSkeleton />
+        ) : (
         <AnimatePresence mode="wait">
           <motion.div
             key={activeItem.id}
@@ -670,6 +909,7 @@ export default function MediaGraphDashboard() {
             </motion.div>
           </motion.div>
         </AnimatePresence>
+        )}
           </>
         )}
 

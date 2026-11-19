@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { AnimatePresence, motion } from "framer-motion"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Check,
   ChevronLeft,
@@ -20,6 +20,8 @@ import { useAuth } from "@/hooks/useAuth"
 import { useDebounce } from "@/hooks/useDebounce"
 import { useToast } from "@/components/ui/ToastProvider"
 import { completeUserOnboarding } from "@/lib/userProfile"
+import { computeSeedHash, saveCachedForYou } from "@/lib/forYouCache"
+import type { ForYouRecommendation } from "@/mock/forYouData"
 import { PlatformLogo } from "./PlatformLogos"
 import type { CatalogSearchCategory, CatalogSearchItem } from "@/app/api/catalog/search/route"
 
@@ -708,6 +710,7 @@ export default function OnboardingFlow() {
 
   const { user, refreshProfile } = useAuth()
   const { showToast } = useToast()
+  const queryClient = useQueryClient()
 
   const finishMutation = useMutation({
     mutationFn: async () => {
@@ -749,6 +752,43 @@ export default function OnboardingFlow() {
         })
         await refreshProfile()
       }
+
+      // Non-blocking pre-warm of personalized For You feed
+      const uid = user?.uid ?? "guest"
+      const seeds = selectedSeeds.map((s) => ({
+        title: s.title,
+        creator: s.subtitle,
+        mediaType: s.mediaType,
+      }))
+      const seedHash = computeSeedHash(seeds, allPlatforms)
+      void fetch("/api/for-you", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seeds, connectedPlatforms: allPlatforms }),
+      })
+        .then((res) =>
+          res.ok
+            ? (res.json() as Promise<{
+                source: "gemini" | "fallback"
+                generatedAt: number
+                items: ForYouRecommendation[]
+              }>)
+            : null,
+        )
+        .then(async (data) => {
+          if (data && data.items.length > 0) {
+            const bundle = {
+              uid,
+              seedHash,
+              items: data.items,
+              source: data.source,
+              generatedAt: data.generatedAt,
+            }
+            await saveCachedForYou(bundle)
+            queryClient.setQueryData(["for-you", uid, seedHash], bundle)
+          }
+        })
+        .catch(() => {})
     },
     onSuccess: () => {
       showToast({
