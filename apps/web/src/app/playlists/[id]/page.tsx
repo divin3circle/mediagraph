@@ -122,9 +122,9 @@ export default function PlaylistDetailPage() {
 
   const LogoSlot = (
     <Link href="/dashboard" className="flex items-center gap-2 h-8.5">
-      <div className="flex size-7 items-center justify-center rounded-lg bg-white overflow-hidden shadow-xs">
+      {/*<div className="flex size-7 items-center justify-center rounded-lg bg-white overflow-hidden shadow-xs">
         <img src="/logo.png" alt="Media Graph" className="size-6 object-contain" />
-      </div>
+      </div>*/}
       <span className="hidden sm:inline text-xs sm:text-sm font-bold tracking-tight">
         Media Graph
       </span>
@@ -147,14 +147,15 @@ export default function PlaylistDetailPage() {
   return (
     <RequireAuth requireOnboarding>
     <NotchNav
-      mode="viewport"
+      mode="overlay"
       items={NAV_ITEMS}
       activeId="vault"
       position="top"
       logo={LogoSlot}
       rightContent={RightSlot}
     >
-      <div className="w-full max-w-4xl my-auto py-3 pb-10 flex flex-col gap-5">
+      <div className="min-h-dvh w-full bg-background text-foreground pt-17.5 pb-12 px-3 sm:px-4 md:px-6">
+      <div className="w-full max-w-4xl mx-auto py-3 flex flex-col gap-5">
         <div className="flex items-center justify-between">
           <Link
             href="/dashboard"
@@ -174,7 +175,7 @@ export default function PlaylistDetailPage() {
         </div>
 
         {/* Hero Banner with GradualBlur */}
-        <div className="relative h-56 sm:h-64 rounded-[28px] overflow-hidden bg-zinc-900 shadow-md">
+        <div className="relative h-64 sm:h-80 shrink-0 rounded-[28px] overflow-hidden bg-zinc-900 shadow-md">
           <img
             src={playlist.tracks[0]?.coverUrl || IMG_BASE + "a6.webp"}
             alt={playlist.name}
@@ -266,6 +267,7 @@ export default function PlaylistDetailPage() {
             {toast}
           </div>
         )}
+      </div>
       </div>
     </NotchNav>
     </RequireAuth>
