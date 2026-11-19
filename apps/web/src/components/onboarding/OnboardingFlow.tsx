@@ -3,11 +3,16 @@
 import React, { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { AnimatePresence, motion } from "framer-motion"
+import { useMutation, useQuery, keepPreviousData } from "@tanstack/react-query"
 import { Check, ChevronLeft, ChevronRight, Moon, Search, Sparkles, Sun } from "lucide-react"
 import GradualBlur from "@/components/ui/GradualBlur"
+import Ribbon from "@/components/ui/ribbon"
 import { useAuth } from "@/hooks/useAuth"
+import { useDebounce } from "@/hooks/useDebounce"
 import { useToast } from "@/components/ui/ToastProvider"
 import { completeUserOnboarding } from "@/lib/userProfile"
+import { PlatformLogo } from "./PlatformLogos"
+import type { CatalogSearchCategory, CatalogSearchItem } from "@/app/api/catalog/search/route"
 
 const IMG_BASE = "https://kedhar-components.pages.dev/easel-showcase-template/"
 const pic = (k: string) => `${IMG_BASE}${k}.webp`
@@ -130,20 +135,20 @@ interface PlatformOption {
 
 const MUSIC_PLATFORMS: PlatformOption[] = [
   {
-    id: "spotify",
-    name: "Spotify",
-    subtitle: "Import top artists, recent rotation & saved playlists",
-    status: "live",
-    coverKey: "a6",
-    logo: <SpotifyLogo />,
-  },
-  {
     id: "apple_music",
     name: "Apple Music",
     subtitle: "Sync heavy rotation albums & library favorites via MusicKit",
     status: "live",
     coverKey: "b6",
-    logo: <AppleMusicLogo />,
+    logo: <PlatformLogo id="apple-music" className="size-7" />,
+  },
+  {
+    id: "spotify",
+    name: "Spotify",
+    subtitle: "Import top artists, recent rotation & saved playlists",
+    status: "soon",
+    coverKey: "a6",
+    logo: <PlatformLogo id="spotify" className="size-7" />,
   },
   {
     id: "youtube_music",
@@ -151,7 +156,7 @@ const MUSIC_PLATFORMS: PlatformOption[] = [
     subtitle: "Sync mixes, live sessions & liked tracks",
     status: "soon",
     coverKey: "c4",
-    logo: <YouTubeMusicLogo />,
+    logo: <PlatformLogo id="youtube-music" className="size-7" />,
   },
   {
     id: "youtube",
@@ -159,7 +164,7 @@ const MUSIC_PLATFORMS: PlatformOption[] = [
     subtitle: "Import video essays, Tiny Desk concerts & ambient mixes",
     status: "soon",
     coverKey: "c5",
-    logo: <YouTubeLogo />,
+    logo: <PlatformLogo id="youtube-music" className="size-7" />,
   },
   {
     id: "tidal",
@@ -167,7 +172,7 @@ const MUSIC_PLATFORMS: PlatformOption[] = [
     subtitle: "Lossless studio masters & liner-note credits",
     status: "soon",
     coverKey: "b4",
-    logo: <TidalLogo />,
+    logo: <PlatformLogo id="tidal" className="size-7" />,
   },
   {
     id: "soundcloud",
@@ -175,35 +180,34 @@ const MUSIC_PLATFORMS: PlatformOption[] = [
     subtitle: "Underground DJ sets, ambient edits & indie uploads",
     status: "soon",
     coverKey: "a2",
-    logo: <SoundCloudLogo />,
+    logo: <PlatformLogo id="soundcloud" className="size-7" />,
   },
 ]
 
 interface MediaServiceCard {
   id: string
+  logoId: string
   name: string
   tagline: string
-  badgeColor: string
-  shortMark: string
   coverKey: string
 }
 
 const WATCH_SERVICES: MediaServiceCard[] = [
-  { id: "netflix", name: "Netflix", tagline: "Global series & original cinema", badgeColor: "#E50914", shortMark: "N", coverKey: "b4" },
-  { id: "apple_tv", name: "Apple TV+", tagline: "Sci-fi epics & prestige drama", badgeColor: "#141414", shortMark: "tv+", coverKey: "a4" },
-  { id: "mubi", name: "MUBI", tagline: "Hand-picked auteur & festival cinema", badgeColor: "#001489", shortMark: "MUBI", coverKey: "c1" },
-  { id: "prime", name: "Prime Video", tagline: "Blockbusters, rentals & indie catalog", badgeColor: "#00A8E1", shortMark: "prime", coverKey: "c2" },
-  { id: "max", name: "Max / HBO", tagline: "Sunday night drama & Warner archive", badgeColor: "#002BE7", shortMark: "MAX", coverKey: "b1" },
-  { id: "letterboxd", name: "Letterboxd", tagline: "Sync your diary, 4-favorites & watchlist", badgeColor: "#202830", shortMark: "•••", coverKey: "a1" },
+  { id: "netflix", logoId: "netflix", name: "Netflix", tagline: "Global series & original cinema", coverKey: "b4" },
+  { id: "apple_tv", logoId: "apple-tv", name: "Apple TV+", tagline: "Sci-fi epics & prestige drama", coverKey: "a4" },
+  { id: "mubi", logoId: "mubi", name: "MUBI", tagline: "Hand-picked auteur & festival cinema", coverKey: "c1" },
+  { id: "prime", logoId: "prime", name: "Prime Video", tagline: "Blockbusters, rentals & indie catalog", coverKey: "c2" },
+  { id: "criterion", logoId: "criterion", name: "Criterion", tagline: "Restored classics & world cinema", coverKey: "b1" },
+  { id: "letterboxd", logoId: "letterboxd", name: "Letterboxd", tagline: "Sync your diary, 4-favorites & watchlist", coverKey: "a1" },
 ]
 
 const READ_SERVICES: MediaServiceCard[] = [
-  { id: "goodreads", name: "Goodreads", tagline: "Shelves, reading challenges & reviews", badgeColor: "#553B08", shortMark: "g", coverKey: "a1" },
-  { id: "kindle", name: "Amazon Kindle", tagline: "E-ink highlights & digital library", badgeColor: "#FF9900", shortMark: "K", coverKey: "a5" },
-  { id: "apple_books", name: "Apple Books", tagline: "Curated digital editions & audiobooks", badgeColor: "#FA582D", shortMark: "AB", coverKey: "a3" },
-  { id: "storygraph", name: "The StoryGraph", tagline: "Mood-based pacing & stats tracking", badgeColor: "#1B6B63", shortMark: "SG", coverKey: "b3" },
-  { id: "audible", name: "Audible", tagline: "Narrated fiction & long-form audio", badgeColor: "#F8991D", shortMark: "au", coverKey: "b5" },
-  { id: "physical", name: "Physical & Indie Shops", tagline: "Hardcovers, paperbacks & local shelves", badgeColor: "#27272a", shortMark: "INK", coverKey: "c6" },
+  { id: "goodreads", logoId: "goodreads", name: "Goodreads", tagline: "Shelves, reading challenges & reviews", coverKey: "a1" },
+  { id: "kindle", logoId: "kindle", name: "Amazon Kindle", tagline: "E-ink highlights & digital library", coverKey: "a5" },
+  { id: "apple_books", logoId: "apple-books", name: "Apple Books", tagline: "Curated digital editions & audiobooks", coverKey: "a3" },
+  { id: "storygraph", logoId: "storygraph", name: "The StoryGraph", tagline: "Mood-based pacing & stats tracking", coverKey: "b3" },
+  { id: "kobo", logoId: "kobo", name: "Rakuten Kobo", tagline: "DRM-free eBooks & indie reading", coverKey: "b5" },
+  { id: "physical", logoId: "apple-books", name: "Physical & Indie Shops", tagline: "Hardcovers, paperbacks & local shelves", coverKey: "c6" },
 ]
 
 // ============================================================================
@@ -468,7 +472,8 @@ export default function OnboardingFlow() {
   const [selectedGoals, setSelectedGoals] = useState<string[]>(["soundtracks"])
 
   // Step 2: Connected Music Platforms
-  const [connectedMusic, setConnectedMusic] = useState<string[]>(["spotify"])
+  const [connectedMusic, setConnectedMusic] = useState<string[]>([])
+  const [waitlistMusic, setWaitlistMusic] = useState<string[]>([])
   const [connectingPlatform, setConnectingPlatform] = useState<string | null>(null)
 
   // Step 3: Where You Watch
@@ -477,10 +482,11 @@ export default function OnboardingFlow() {
   // Step 4: Where You Read
   const [selectedRead, setSelectedRead] = useState<string[]>(["goodreads", "physical"])
 
-  // Step 5: Dynamic Seed Picker
-  const [selectedSeedIds, setSelectedSeedIds] = useState<string[]>([])
-  const [formatFilter, setFormatFilter] = useState<"all" | "movie" | "book" | "music">("all")
+  // Step 5: Real Data Seed Picker (TanStack Query + Debounce)
+  const [selectedSeeds, setSelectedSeeds] = useState<CatalogSearchItem[]>([])
+  const [formatFilter, setFormatFilter] = useState<CatalogSearchCategory>("all")
   const [searchTerm, setSearchTerm] = useState("")
+  const debouncedSearch = useDebounce(searchTerm, 350)
 
   React.useEffect(() => {
     if (typeof window === "undefined") return
@@ -504,54 +510,110 @@ export default function OnboardingFlow() {
     })
   }
 
-  const dynamicSeedCatalog = useMemo(() => {
-    const list: SeedItem[] = []
-    const seen = new Set<string>()
-    for (const item of INITIAL_SEEDS) {
-      if (!seen.has(item.id)) {
-        list.push(item)
-        seen.add(item.id)
-      }
-      if (selectedSeedIds.includes(item.id) && item.spawns) {
-        for (const child of item.spawns) {
-          if (!seen.has(child.id)) {
-            list.push(child)
-            seen.add(child.id)
-          }
-        }
-      }
-    }
-    return list.filter((item) => {
-      const matchesFormat = formatFilter === "all" || item.format === formatFilter
-      const matchesSearch =
-        !searchTerm.trim() ||
-        item.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        item.creator.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        item.vibe.toLowerCase().includes(searchTerm.toLowerCase())
-      return matchesFormat && matchesSearch
-    })
-  }, [selectedSeedIds, formatFilter, searchTerm])
-
-  const handleToggleMusicConnect = (platform: PlatformOption) => {
-    if (platform.status === "soon") {
-      setConnectedMusic((prev) =>
-        prev.includes(platform.id) ? prev.filter((x) => x !== platform.id) : [...prev, platform.id],
+  const { data: catalogData, isFetching: isCatalogFetching } = useQuery<{
+    items: CatalogSearchItem[]
+  }>({
+    queryKey: ["onboarding-catalog", formatFilter, debouncedSearch],
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/catalog/search?category=${encodeURIComponent(formatFilter)}&q=${encodeURIComponent(debouncedSearch)}`,
       )
+      if (!res.ok) throw new Error("Failed to fetch catalog")
+      return (await res.json()) as { items: CatalogSearchItem[] }
+    },
+    placeholderData: keepPreviousData,
+  })
+
+  const liveCatalogItems = useMemo(() => catalogData?.items ?? [], [catalogData])
+
+  const loadMusicKit = async (): Promise<void> => {
+    if (typeof window === "undefined") return
+    const win = window as unknown as { MusicKit?: unknown }
+    if (win.MusicKit) return
+    await new Promise<void>((resolve, reject) => {
+      const script = document.createElement("script")
+      script.src = "https://js-cdn.music.apple.com/musickit/v3/musickit.js"
+      script.async = true
+      script.onload = () => resolve()
+      script.onerror = () => reject(new Error("Could not load Apple MusicKit JS"))
+      document.head.appendChild(script)
+    })
+  }
+
+  const handleToggleMusicConnect = async (platform: PlatformOption) => {
+    if (platform.status === "soon") {
+      const joining = !waitlistMusic.includes(platform.id)
+      setWaitlistMusic((prev) =>
+        joining ? [...prev, platform.id] : prev.filter((x) => x !== platform.id),
+      )
+      if (joining) {
+        showToast({
+          title: `Added ${platform.name} to waitlist`,
+          description: "We'll notify you as soon as direct sync launches.",
+          variant: "success",
+        })
+      }
       return
     }
+
     if (connectedMusic.includes(platform.id)) {
       setConnectedMusic((prev) => prev.filter((x) => x !== platform.id))
       return
     }
+
     setConnectingPlatform(platform.id)
-    window.setTimeout(() => {
+    try {
+      const res = await fetch("/api/apple-music/token")
+      const data = (await res.json()) as { configured?: boolean; developerToken?: string }
+      if (!data.configured || !data.developerToken) {
+        showToast({
+          title: "Apple Music token unavailable",
+          description: "Check APPLE_TEAM_ID / APPLE_KEY_ID in .env.local.",
+          variant: "destructive",
+        })
+        return
+      }
+
+      await loadMusicKit()
+      const mk = (window as unknown as {
+        MusicKit?: {
+          configure: (opts: { developerToken: string; app: { name: string; build: string } }) => Promise<{
+            authorize: () => Promise<string>
+          }>
+        }
+      }).MusicKit
+
+      if (mk) {
+        const instance = await mk.configure({
+          developerToken: data.developerToken,
+          app: { name: "Media Graph", build: "1.0.0" },
+        })
+        await instance.authorize()
+      }
+
       setConnectedMusic((prev) => [...prev, platform.id])
+      showToast({
+        title: "Apple Music connected",
+        description: "Your Apple Music taste profile is ready to sync.",
+        variant: "success",
+      })
+    } catch {
+      showToast({
+        title: "Apple Music authorization cancelled",
+        description: "You can connect anytime from onboarding or settings.",
+        variant: "destructive",
+      })
+    } finally {
       setConnectingPlatform(null)
-    }, 550)
+    }
   }
 
-  const handleToggleSeed = (id: string) => {
-    setSelectedSeedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  const handleToggleSeed = (item: CatalogSearchItem) => {
+    setSelectedSeeds((prev) =>
+      prev.some((x) => x.id === item.id)
+        ? prev.filter((x) => x.id !== item.id)
+        : [...prev, item],
+    )
   }
 
   const totalSteps = 5
@@ -559,41 +621,63 @@ export default function OnboardingFlow() {
   const { user, refreshProfile } = useAuth()
   const { showToast } = useToast()
 
-  const finishOnboarding = async () => {
-    const allPlatforms = [...connectedMusic, ...selectedWatch, ...selectedRead]
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(
-        "mediagraph_onboarding_v1",
-        JSON.stringify({
-          goals: selectedGoals,
-          musicPlatforms: connectedMusic,
-          watchPlatforms: selectedWatch,
-          readPlatforms: selectedRead,
-          seedIds: selectedSeedIds,
-          completedAt: Date.now(),
-        }),
-      )
-    }
-    if (user) {
-      await completeUserOnboarding(user.uid, {
-        connectedPlatforms: allPlatforms,
+  const finishMutation = useMutation({
+    mutationFn: async () => {
+      const allPlatforms = [...connectedMusic, ...selectedWatch, ...selectedRead]
+      const seedLibraryItems = selectedSeeds.map((s, idx) => ({
+        id: `onboard-${s.id}-${idx}`,
+        canonicalId: s.canonicalId,
+        title: s.title,
+        creator: s.subtitle,
+        mediaType: s.mediaType,
+        coverUrl: s.image,
+        vibeTags: [s.badge.toLowerCase().replace(/\s+/g, "-"), "onboarding-seed"],
+        moodSummary: s.overview || `${s.title} (${s.subtitle})`,
+        curatorNote: "Selected during onboarding",
+        pacing: "measured" as const,
+        inferenceSource: "cloud" as const,
+        createdAt: Date.now() - idx,
+      }))
+
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(
+          "mediagraph_onboarding_v1",
+          JSON.stringify({
+            goals: selectedGoals,
+            musicPlatforms: connectedMusic,
+            waitlistPlatforms: waitlistMusic,
+            watchPlatforms: selectedWatch,
+            readPlatforms: selectedRead,
+            seedIds: selectedSeeds.map((s) => s.id),
+            completedAt: Date.now(),
+          }),
+        )
+      }
+
+      if (user) {
+        await completeUserOnboarding(user.uid, {
+          connectedPlatforms: allPlatforms,
+          seedItems: seedLibraryItems,
+        })
+        await refreshProfile()
+      }
+    },
+    onSuccess: () => {
+      showToast({
+        title: `Welcome to Media Graph, ${user?.displayName || "Curator"}`,
+        description: "Your living taste graph is ready to explore.",
+        variant: "success",
       })
-      await refreshProfile()
-    }
-    showToast({
-      title: `Welcome to Media Graph, ${user?.displayName || "Curator"}`,
-      description: "Your living taste graph is ready to explore.",
-      variant: "success",
-    })
-    router.replace("/dashboard")
-  }
+      router.replace("/dashboard")
+    },
+  })
 
   const goNext = () => {
     if (step < totalSteps - 1) {
       setDirection(1)
       setStep((s) => s + 1)
     } else {
-      void finishOnboarding()
+      finishMutation.mutate()
     }
   }
 
@@ -647,7 +731,8 @@ export default function OnboardingFlow() {
       <div className="w-full max-w-5xl mx-auto flex items-center justify-end gap-3">
         <button
           type="button"
-          onClick={() => void finishOnboarding()}
+          onClick={() => finishMutation.mutate()}
+          disabled={finishMutation.isPending}
           className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
         >
           Skip for now
@@ -747,7 +832,10 @@ export default function OnboardingFlow() {
             {step === 1 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 max-w-4xl mx-auto">
                 {MUSIC_PLATFORMS.map((platform) => {
-                  const isConnected = connectedMusic.includes(platform.id)
+                  const isConnected =
+                    platform.status === "live"
+                      ? connectedMusic.includes(platform.id)
+                      : waitlistMusic.includes(platform.id)
                   const isConnecting = connectingPlatform === platform.id
                   return (
                     <button
@@ -865,11 +953,8 @@ export default function OnboardingFlow() {
                       <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/80 to-transparent backdrop-blur-[2px]" />
 
                       <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between">
-                        <div
-                          style={{ backgroundColor: svc.badgeColor }}
-                          className="px-2.5 py-1 rounded-lg text-white font-bold text-xs tracking-tight shadow-md"
-                        >
-                          {svc.shortMark}
+                        <div className="rounded-xl bg-white/95 p-1 shadow-md">
+                          <PlatformLogo id={svc.logoId} className="size-7" />
                         </div>
                         <span
                           className={`size-6 rounded-full flex items-center justify-center transition-colors ${
@@ -923,11 +1008,8 @@ export default function OnboardingFlow() {
                       <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/80 to-transparent backdrop-blur-[2px]" />
 
                       <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between">
-                        <div
-                          style={{ backgroundColor: svc.badgeColor }}
-                          className="px-2.5 py-1 rounded-lg text-white font-bold text-xs tracking-tight shadow-md"
-                        >
-                          {svc.shortMark}
+                        <div className="rounded-xl bg-white/95 p-1 shadow-md">
+                          <PlatformLogo id={svc.logoId} className="size-7" />
                         </div>
                         <span
                           className={`size-6 rounded-full flex items-center justify-center transition-colors ${
@@ -962,87 +1044,103 @@ export default function OnboardingFlow() {
                       type="text"
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
-                      placeholder="Filter movies, books, or artists by title or mood..."
-                      className="w-full pl-9 pr-4 py-2 rounded-full border border-border bg-card text-foreground text-xs sm:text-sm focus:outline-none focus:border-foreground"
+                      placeholder="Search real movies, TV shows, artists, albums, or books..."
+                      className="w-full pl-9 pr-9 py-2 rounded-full border border-border bg-card text-foreground text-xs sm:text-sm focus:outline-none focus:border-foreground"
                     />
+                    {isCatalogFetching && (
+                      <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                        <Ribbon size={16} />
+                      </div>
+                    )}
                   </div>
-                  <div className="flex items-center gap-1.5 self-center">
-                    {(["all", "movie", "book", "music"] as const).map((fmt) => (
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+                    {(
+                      [
+                        { id: "all", label: "All" },
+                        { id: "movie", label: "Movies" },
+                        { id: "tv", label: "TV Shows" },
+                        { id: "music", label: "Music" },
+                        { id: "artist", label: "Artists" },
+                        { id: "book", label: "Books" },
+                      ] as const
+                    ).map((fmt) => (
                       <button
-                        key={fmt}
+                        key={fmt.id}
                         type="button"
-                        onClick={() => setFormatFilter(fmt)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-semibold capitalize transition-colors cursor-pointer ${
-                          formatFilter === fmt
+                        onClick={() => setFormatFilter(fmt.id)}
+                        className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                          formatFilter === fmt.id
                             ? "bg-foreground text-background"
                             : "bg-secondary text-muted-foreground hover:text-foreground"
                         }`}
                       >
-                        {fmt === "all" ? "All Formats" : fmt + "s"}
+                        {fmt.label}
                       </button>
                     ))}
                   </div>
                 </div>
 
-                <motion.div
-                  layout
-                  className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 max-h-[380px] overflow-y-auto pr-1 py-1"
-                >
-                  <AnimatePresence>
-                    {dynamicSeedCatalog.map((item) => {
-                      const isPicked = selectedSeedIds.includes(item.id)
-                      return (
-                        <motion.button
-                          layout
-                          key={item.id}
-                          type="button"
-                          initial={{ opacity: 0, scale: 0.85 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0, scale: 0.85 }}
-                          transition={{ type: "spring", stiffness: 360, damping: 28 }}
-                          onClick={() => handleToggleSeed(item.id)}
-                          className={`group relative rounded-2xl overflow-hidden text-left border-2 transition-all cursor-pointer aspect-[4/4.3] ${
-                            isPicked
-                              ? "border-foreground ring-2 ring-foreground/20 shadow-md"
-                              : "border-transparent hover:border-border"
-                          }`}
-                        >
-                          <img
-                            src={pic(item.coverKey)}
-                            alt={item.title}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/10" />
+                {liveCatalogItems.length === 0 && isCatalogFetching ? (
+                  <div className="h-[340px] flex flex-col items-center justify-center gap-3">
+                    <Ribbon size={28} />
+                    <span className="text-xs text-muted-foreground">
+                      Fetching live catalog…
+                    </span>
+                  </div>
+                ) : (
+                  <motion.div
+                    layout
+                    className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 max-h-[380px] overflow-y-auto pr-1 py-1"
+                  >
+                    <AnimatePresence>
+                      {liveCatalogItems.map((item) => {
+                        const isPicked = selectedSeeds.some((x) => x.id === item.id)
+                        return (
+                          <motion.button
+                            layout
+                            key={item.id}
+                            type="button"
+                            initial={{ opacity: 0, scale: 0.9 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.9 }}
+                            transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                            onClick={() => handleToggleSeed(item)}
+                            className={`group relative rounded-2xl overflow-hidden text-left border-2 transition-all cursor-pointer aspect-[4/4.3] ${
+                              isPicked
+                                ? "border-foreground ring-2 ring-foreground/20 shadow-md"
+                                : "border-transparent hover:border-border"
+                            }`}
+                          >
+                            <img
+                              src={item.image}
+                              alt={item.title}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/10" />
 
-                          <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/60 text-white backdrop-blur-xs">
-                              {item.format}
-                            </span>
-                            {isPicked && (
-                              <span className="size-6 rounded-full bg-white text-black flex items-center justify-center shadow-md">
-                                <Check className="size-3.5" />
+                            <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/60 text-white backdrop-blur-xs">
+                                {item.badge}
                               </span>
-                            )}
-                          </div>
-
-                          {item.spawnedFrom && (
-                            <div className="absolute top-9 left-2.5">
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-medium bg-white/90 text-black backdrop-blur-xs">
-                                <Sparkles className="size-2.5" /> Near {item.spawnedFrom}
-                              </span>
+                              {isPicked && (
+                                <span className="size-6 rounded-full bg-white text-black flex items-center justify-center shadow-md">
+                                  <Check className="size-3.5" />
+                                </span>
+                              )}
                             </div>
-                          )}
 
-                          <div className="absolute bottom-2.5 left-2.5 right-2.5 text-white">
-                            <div className="text-xs font-semibold opacity-80">{item.vibe}</div>
-                            <div className="text-sm font-bold leading-tight truncate">{item.title}</div>
-                            <div className="text-[11px] opacity-75 truncate">{item.creator}</div>
-                          </div>
-                        </motion.button>
-                      )
-                    })}
-                  </AnimatePresence>
-                </motion.div>
+                            <div className="absolute bottom-2.5 left-2.5 right-2.5 text-white">
+                              <div className="text-sm font-bold leading-tight truncate">
+                                {item.title}
+                              </div>
+                              <div className="text-[11px] opacity-80 truncate">{item.subtitle}</div>
+                            </div>
+                          </motion.button>
+                        )
+                      })}
+                    </AnimatePresence>
+                  </motion.div>
+                )}
               </div>
             )}
           </motion.div>
@@ -1075,7 +1173,7 @@ export default function OnboardingFlow() {
 
           {step === 4 && (
             <span className="text-xs font-semibold text-muted-foreground">
-              {selectedSeedIds.length} / 5 selected
+              {selectedSeeds.length} / 5 selected
             </span>
           )}
         </div>

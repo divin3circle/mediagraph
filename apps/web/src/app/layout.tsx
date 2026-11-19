@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { AuthProvider } from "@/components/auth/AuthProvider"
 import { ToastProvider } from "@/components/ui/ToastProvider"
+import QueryProvider from "@/components/providers/QueryProvider"
 import "./globals.css"
 
 export const metadata: Metadata = {
@@ -37,9 +38,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body className="outfit-root" style={{ margin: 0, padding: 0 }}>
-        <AuthProvider>
-          <ToastProvider>{children}</ToastProvider>
-        </AuthProvider>
+        <QueryProvider>
+          <AuthProvider>
+            <ToastProvider>{children}</ToastProvider>
+          </AuthProvider>
+        </QueryProvider>
       </body>
     </html>
   )
