@@ -1264,12 +1264,17 @@ export default function MediaGraphLanding({
             {WALL.map((k, i) =>
               k ? (
                 <div key={k} ref={(el) => { wall.current[i] = el }} className="ea-wall" aria-hidden="true">
-                  <img src={pic(k)} alt="" width={195} height={210} />
+                  <img
+                    src={`/artists/artist-${i > 7 ? i : i + 1}.jpg`}
+                    alt=""
+                    width={195}
+                    height={210}
+                  />
                 </div>
               ) : null,
             )}
             <div ref={banner} className="ea-orange">
-              <img src={pic("muse")} alt="Featured Taste Node — Dune & Apollo" width={780} height={920} />
+              <img src="/artists/artist-15.jpg" alt="Dua Lipa" width={780} height={920} />
               <div className="ea-orange-ui">
                 <button
                   type="button"
@@ -1281,10 +1286,10 @@ export default function MediaGraphLanding({
                   Save Node
                 </button>
                 <div className="ea-by">
-                  <img src={pic("v4")} alt="" width={28} height={28} />
+                  <img src="/artists/artist-15.jpg" alt="Dua Lipa" width={28} height={28} />
                   <span>
-                    <b>Arrakis Reading Score</b>
-                    <small>Curated Pairing</small>
+                    <b>Dua Lipa</b>
+                    <small>89M Instagram followers</small>
                   </span>
                 </div>
               </div>
