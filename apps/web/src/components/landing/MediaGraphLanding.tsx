@@ -12,7 +12,7 @@ import {
 } from "lucide-react"
 import { NotchNav, type NotchItemData } from "@/components/ui/adaptive-notch-navigation-bar"
 import { PlatformLogo } from "@/components/onboarding/PlatformLogos"
-import type { LandingMediaBundle } from "@/lib/landingMedia"
+import { STATIC_LANDING_MEDIA, type LandingMediaBundle } from "@/lib/landingMedia"
 import { EASEL_CSS } from "./easelFontCss"
 
 // #region motion
@@ -169,7 +169,7 @@ const DECK_LABELS = [
   { badge: "FILM", title: "Frida", vibe: "Surrealist Passion" },
   { badge: "FILM", title: "Basquiat", vibe: "Neo-Expressionist" },
   { badge: "FILM", title: "Blade Runner 2049", vibe: "Brutalist Scale" },
-  { badge: "BOOK", title: "Dune", vibe: "Desert Mysticism" },
+  { badge: "FILM", title: "The Avengers", vibe: "Ensemble Spectacle" },
 ]
 
 const DECK2_IMG = ["b6", "", "b1", "b2", "b3", "b4", "b5"]
@@ -353,7 +353,7 @@ export interface MediaGraphLandingProps {
 export default function MediaGraphLanding({
   height = "100svh",
   assetBase,
-  media,
+  media = STATIC_LANDING_MEDIA,
   className,
   style,
 }: MediaGraphLandingProps) {

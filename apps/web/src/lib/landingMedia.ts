@@ -7,7 +7,7 @@ export interface LandingMediaBundle {
   ctaThumbs: string[]
 }
 
-const STATIC_LANDING_MEDIA: LandingMediaBundle = {
+export const STATIC_LANDING_MEDIA: LandingMediaBundle = {
   heroDeck: [
     // The Odyssey (Film)
     "https://image.tmdb.org/t/p/w500/5rhTDKUhPYvpdQIijFIs5VoWsON.jpg",
@@ -23,8 +23,8 @@ const STATIC_LANDING_MEDIA: LandingMediaBundle = {
     "https://image.tmdb.org/t/p/w500/gFfVhN8BbgHhMb3ZNQRAH5xc7kq.jpg",
     // Blade Runner 2049 (Film)
     "https://image.tmdb.org/t/p/w500/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg",
-    // Dune (Book)
-    "https://covers.openlibrary.org/b/id/475886-L.jpg",
+    // The Avengers (Film)
+    "https://image.tmdb.org/t/p/w500/RYMX2wcKCBAr24UyPD7xwmjaTn.jpg",
   ],
   privacyDeck: [
     // In the Mood for Love
@@ -33,8 +33,8 @@ const STATIC_LANDING_MEDIA: LandingMediaBundle = {
     "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/bd/8e/13/bd8e1358-b367-a689-cb84-cebd0b067dc4/634904078263.png/600x600bb.jpg",
     // Solaris
     "https://image.tmdb.org/t/p/w500/drdrB1hEZmzFlK1xtW5HMxK3LUJ.jpg",
-    // Piranesi
-    "https://covers.openlibrary.org/b/id/10521270-L.jpg",
+    // Spider-Man: Into the Spider-Verse
+    "https://image.tmdb.org/t/p/w500/iiZZdoQBEYBv6id8su7ImL0oCbD.jpg",
     // Her
     "https://image.tmdb.org/t/p/w500/eCOtqtfvn7mxGl6nfmq4b1exJRc.jpg",
     // Substrata — Biosphere
@@ -91,7 +91,7 @@ const STATIC_LANDING_MEDIA: LandingMediaBundle = {
     "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/b5/92/bb/b592bb72-52e3-e756-9b26-9f56d08f47ab/16UMGIM67864.rgb.jpg/600x600bb.jpg",
     "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/48/53/43/485343e3-dd6a-0034-faec-f4b6403f8108/13UMGIM63890.rgb.jpg/600x600bb.jpg",
     "https://image.tmdb.org/t/p/w500/56sq57kDm7XgyXBYrgJLumo0Jac.jpg",
-    "https://covers.openlibrary.org/b/id/475886-L.jpg",
+    "https://image.tmdb.org/t/p/w500/RYMX2wcKCBAr24UyPD7xwmjaTn.jpg",
   ],
 }
 
