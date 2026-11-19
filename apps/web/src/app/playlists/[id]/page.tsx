@@ -154,7 +154,7 @@ export default function PlaylistDetailPage() {
       logo={LogoSlot}
       rightContent={RightSlot}
     >
-      <div className="min-h-dvh w-full bg-background text-foreground pt-17.5 pb-12 px-3 sm:px-4 md:px-6">
+      <div className="min-h-dvh w-full bg-background text-foreground pt-24 pb-14 px-3 sm:px-4 md:px-6">
       <div className="w-full max-w-4xl mx-auto py-3 flex flex-col gap-5">
         <div className="flex items-center justify-between">
           <Link
@@ -175,7 +175,7 @@ export default function PlaylistDetailPage() {
         </div>
 
         {/* Hero Banner with GradualBlur */}
-        <div className="relative h-64 sm:h-80 shrink-0 rounded-[28px] overflow-hidden bg-zinc-900 shadow-md">
+        <div className="relative h-72 sm:h-96 md:h-[420px] shrink-0 rounded-[28px] overflow-hidden bg-zinc-900 shadow-md">
           <img
             src={playlist.tracks[0]?.coverUrl || IMG_BASE + "a6.webp"}
             alt={playlist.name}
