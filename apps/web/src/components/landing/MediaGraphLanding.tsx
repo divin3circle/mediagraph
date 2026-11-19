@@ -186,7 +186,7 @@ const ARCHIVE = [
   { k: "a6", t: "Arrival ↔ Ted Chiang" },
   { k: "b2", t: "Cure (1997) ↔ Burial (Untrue)" },
 ]
-const SLIDES = ["gate", "muse", "meet"]
+const SLIDES = ["/gateway/slide-1.jpg", "/gateway/slide-2.webp", "/gateway/slide-3.jpg"]
 const SLIDE_META = [
   {
     title: "01 • Universal Smart Capture",
@@ -871,10 +871,10 @@ export default function MediaGraphLanding({
               </h2>
             </div>
             <div className="ea-banner" data-rv>
-              {SLIDES.map((k, i) => (
+              {SLIDES.map((src, i) => (
                 <img
-                  key={k}
-                  src={pic(k)}
+                  key={src}
+                  src={src}
                   alt={i === slide ? SLIDE_META[i].title : ""}
                   className={i === slide ? "on" : ""}
                   width={1400}
