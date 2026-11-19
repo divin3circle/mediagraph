@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "framer-motion"
 import { Check, ChevronLeft, ChevronRight, Moon, Search, Sparkles, Sun } from "lucide-react"
 import GradualBlur from "@/components/ui/GradualBlur"
 import { useAuth } from "@/hooks/useAuth"
+import { useToast } from "@/components/ui/ToastProvider"
 import { completeUserOnboarding } from "@/lib/userProfile"
 
 const IMG_BASE = "https://kedhar-components.pages.dev/easel-showcase-template/"
@@ -556,6 +557,7 @@ export default function OnboardingFlow() {
   const totalSteps = 5
 
   const { user, refreshProfile } = useAuth()
+  const { showToast } = useToast()
 
   const finishOnboarding = async () => {
     const allPlatforms = [...connectedMusic, ...selectedWatch, ...selectedRead]
@@ -578,6 +580,11 @@ export default function OnboardingFlow() {
       })
       await refreshProfile()
     }
+    showToast({
+      title: `Welcome to Media Graph, ${user?.displayName || "Curator"}`,
+      description: "Your living taste graph is ready to explore.",
+      variant: "success",
+    })
     router.replace("/dashboard")
   }
 

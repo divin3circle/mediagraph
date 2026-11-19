@@ -60,6 +60,13 @@ export default function SignInRoutePage() {
     try {
       const sessionUser = await signInWithEmail(email, password);
       const userProfile = await ensureUserProfile(sessionUser);
+      if (userProfile.onboardingCompleted) {
+        showToast({
+          title: `Welcome back, ${userProfile.displayName || sessionUser.displayName}`,
+          description: "Your taste graph and vault are synced.",
+          variant: "success",
+        });
+      }
       router.replace(userProfile.onboardingCompleted ? "/dashboard" : "/onboarding");
     } catch (err) {
       const formatted = formatAuthError(err);
@@ -77,6 +84,13 @@ export default function SignInRoutePage() {
     try {
       const sessionUser = await signInWithGoogleAccount();
       const userProfile = await ensureUserProfile(sessionUser);
+      if (userProfile.onboardingCompleted) {
+        showToast({
+          title: `Welcome back, ${userProfile.displayName || sessionUser.displayName}`,
+          description: "Your taste graph and vault are synced.",
+          variant: "success",
+        });
+      }
       router.replace(userProfile.onboardingCompleted ? "/dashboard" : "/onboarding");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Google Sign-In could not be completed.";
