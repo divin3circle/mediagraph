@@ -175,7 +175,7 @@ export default function PlaylistDetailPage() {
         </div>
 
         {/* Hero Banner with GradualBlur */}
-        <div className="relative h-72 sm:h-96 md:h-[420px] shrink-0 rounded-[28px] overflow-hidden bg-zinc-900 shadow-md">
+        <div className="relative h-72 sm:h-96 md:h-[480px] shrink-0 rounded-[28px] overflow-hidden bg-zinc-900 shadow-md">
           <img
             src={playlist.tracks[0]?.coverUrl || IMG_BASE + "a6.webp"}
             alt={playlist.name}

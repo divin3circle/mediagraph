@@ -1138,7 +1138,7 @@ export default function MediaGraphLanding({
                 </article>
                 <article className="ea-bcard ea-img" data-rv>
                   <div className="ea-photo">
-                    <img src={pic("c2")} alt="Social Circles & Group Consensus" width={550} height={300} />
+                    <img src="/social.jpg" alt="Social Circles & Group Consensus" width={550} height={300} />
                   </div>
                   <h3 className="ea-h4">03 — Social Circles & Consensus Picker</h3>
                   <p className="ea-small">
