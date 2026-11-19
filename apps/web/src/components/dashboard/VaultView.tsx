@@ -27,11 +27,24 @@ import {
   type MoodFilterQuery,
 } from "@media-graph/shared"
 import { getFirebaseServices } from "@/lib/firebase"
+import { useAuth } from "@/hooks/useAuth"
+import {
+  removeLibraryItem,
+  SEED_PLAYLISTS,
+  subscribeLibrary,
+  subscribePlaylists,
+  upsertLibraryItem,
+  upsertPlaylist,
+  type PlaylistTrack,
+  type VaultPlaylist,
+} from "@/lib/vaultStore"
 import Antigravity from "@/components/ui/Antigravity"
 import AccordionGallery from "@/components/ui/AccordionGallery"
 import DecayCard from "@/components/ui/DecayCard"
 import GradualBlur from "@/components/ui/GradualBlur"
 import SwipeRow from "@/components/ui/SwipeRow"
+
+export type { PlaylistTrack, VaultPlaylist }
 
 export interface VaultViewProps {
   onNotify: (msg: string) => void
@@ -39,61 +52,10 @@ export interface VaultViewProps {
 
 type CollectionTab = "all" | "watchlist" | "reading_list" | "playlists"
 
-export interface PlaylistTrack {
-  id: string
-  title: string
-  artist: string
-  duration: string
-  coverUrl: string
-}
-
-export interface VaultPlaylist {
-  id: string
-  name: string
-  description: string
-  vibeTag: string
-  tracks: PlaylistTrack[]
-}
-
 const IMG_BASE = "https://kedhar-components.pages.dev/easel-showcase-template/"
-const SEED_PLAYLISTS: VaultPlaylist[] = [
-  {
-    id: "pl-dune-ambient",
-    name: "Reading Dune — Desert Ambient",
-    description: "Weightless pedal steel, modular synth drones, and slow-burn atmospheric scores for Arrakis.",
-    vibeTag: "desert-mysticism",
-    tracks: [
-      { id: "tr-1", title: "An Ending (Ascent)", artist: "Brian Eno", duration: "4:24", coverUrl: IMG_BASE + "a6.webp" },
-      { id: "tr-2", title: "Time", artist: "Hans Zimmer", duration: "4:35", coverUrl: IMG_BASE + "a1.webp" },
-      { id: "tr-3", title: "Substrata", artist: "Biosphere", duration: "5:12", coverUrl: IMG_BASE + "b5.webp" },
-      { id: "tr-4", title: "andata", artist: "Ryuichi Sakamoto", duration: "4:16", coverUrl: IMG_BASE + "b1.webp" },
-    ],
-  },
-  {
-    id: "pl-rainy-tokyo",
-    name: "Rainy Tokyo Late Night",
-    description: "Nocturnal piano trios and intimate art-rock paired with Haruki Murakami & Celine Song.",
-    vibeTag: "quiet-longing",
-    tracks: [
-      { id: "tr-5", title: "Weird Fishes / Arpeggi", artist: "Radiohead", duration: "5:18", coverUrl: IMG_BASE + "b6.webp" },
-      { id: "tr-6", title: "Waltz for Debby", artist: "Bill Evans Trio", duration: "6:54", coverUrl: IMG_BASE + "a3.webp" },
-      { id: "tr-7", title: "On the Nature of Daylight", artist: "Max Richter", duration: "6:11", coverUrl: IMG_BASE + "a4.webp" },
-    ],
-  },
-  {
-    id: "pl-neon-noir",
-    name: "Neon Noir & Late Coding",
-    description: "Rain-soaked analog synth brass and nocturnal UK garage for Cyberpunk & Blade Runner vibes.",
-    vibeTag: "neon-noir",
-    tracks: [
-      { id: "tr-8", title: "Blade Runner Blues", artist: "Vangelis", duration: "8:53", coverUrl: IMG_BASE + "b4.webp" },
-      { id: "tr-9", title: "Archangel", artist: "Burial", duration: "3:58", coverUrl: IMG_BASE + "a2.webp" },
-      { id: "tr-10", title: "Xtal", artist: "Aphex Twin", duration: "4:54", coverUrl: IMG_BASE + "c4.webp" },
-    ],
-  },
-]
 
 export default function VaultView({ onNotify }: VaultViewProps) {
+  const { user } = useAuth()
   const [library, setLibrary] = useState<LibraryItem[]>(SEED_LIBRARY_ITEMS)
   const [collectionTab, setCollectionTab] = useState<CollectionTab>("all")
   const [viewMode, setViewMode] = useState<"grid" | "graph">("grid")
@@ -128,33 +90,13 @@ export default function VaultView({ onNotify }: VaultViewProps) {
   const [newTrackArtist, setNewTrackArtist] = useState("")
 
   useEffect(() => {
-    if (typeof window === "undefined") return
-    const saved = window.localStorage.getItem("mediagraph_library_v1")
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved) as LibraryItem[]
-        if (Array.isArray(parsed) && parsed.length > 0) setLibrary(parsed)
-      } catch {
-        // Ignore corrupted local storage
-      }
+    const unsubLib = subscribeLibrary(user?.uid, setLibrary)
+    const unsubPl = subscribePlaylists(user?.uid, setPlaylists)
+    return () => {
+      unsubLib()
+      unsubPl()
     }
-    const savedPl = window.localStorage.getItem("mediagraph_playlists_v1")
-    if (savedPl) {
-      try {
-        const parsedPl = JSON.parse(savedPl) as VaultPlaylist[]
-        if (Array.isArray(parsedPl) && parsedPl.length > 0) setPlaylists(parsedPl)
-      } catch {
-        // Ignore corrupted playlists storage
-      }
-    }
-  }, [])
-
-  const persistPlaylists = (next: VaultPlaylist[]) => {
-    setPlaylists(next)
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem("mediagraph_playlists_v1", JSON.stringify(next))
-    }
-  }
+  }, [user?.uid])
 
   const handleCreatePlaylist = (e: React.FormEvent) => {
     e.preventDefault()
@@ -174,7 +116,8 @@ export default function VaultView({ onNotify }: VaultViewProps) {
         },
       ],
     }
-    persistPlaylists([created, ...playlists])
+    setPlaylists([created, ...playlists])
+    void upsertPlaylist(user?.uid, created)
     setNewPlaylistName("")
     setNewPlaylistOpen(false)
     setActivePlaylist(created)
@@ -192,7 +135,8 @@ export default function VaultView({ onNotify }: VaultViewProps) {
       coverUrl: IMG_BASE + "b6.webp",
     }
     const updated = { ...activePlaylist, tracks: [...activePlaylist.tracks, track] }
-    persistPlaylists(playlists.map((p) => (p.id === updated.id ? updated : p)))
+    setPlaylists(playlists.map((p) => (p.id === updated.id ? updated : p)))
+    void upsertPlaylist(user?.uid, updated)
     setActivePlaylist(updated)
     setNewTrackTitle("")
     setNewTrackArtist("")
@@ -205,15 +149,9 @@ export default function VaultView({ onNotify }: VaultViewProps) {
       ...activePlaylist,
       tracks: activePlaylist.tracks.filter((t) => t.id !== trackId),
     }
-    persistPlaylists(playlists.map((p) => (p.id === updated.id ? updated : p)))
+    setPlaylists(playlists.map((p) => (p.id === updated.id ? updated : p)))
+    void upsertPlaylist(user?.uid, updated)
     setActivePlaylist(updated)
-  }
-
-  const persistLibrary = (next: LibraryItem[]) => {
-    setLibrary(next)
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem("mediagraph_library_v1", JSON.stringify(next))
-    }
   }
 
   const handleSmartCapture = async (e: React.FormEvent) => {
@@ -252,7 +190,8 @@ export default function VaultView({ onNotify }: VaultViewProps) {
         latencyMs: res.telemetry.latencyMs,
         createdAt: Date.now(),
       }
-      persistLibrary([newItem, ...library])
+      setLibrary([newItem, ...library])
+      void upsertLibraryItem(user?.uid, newItem)
       setCaptureInput("")
       setCaptureModalOpen(false)
       onNotify(`Saved "${newItem.title}" to your vault`)
@@ -282,17 +221,16 @@ export default function VaultView({ onNotify }: VaultViewProps) {
 
   const handleSaveNote = () => {
     if (!inspectedItem) return
-    const next = library.map((item) =>
-      item.id === inspectedItem.id ? { ...item, curatorNote: editingNote } : item,
-    )
-    persistLibrary(next)
-    setInspectedItem({ ...inspectedItem, curatorNote: editingNote })
+    const updated = { ...inspectedItem, curatorNote: editingNote }
+    setLibrary(library.map((item) => (item.id === inspectedItem.id ? updated : item)))
+    void upsertLibraryItem(user?.uid, updated)
+    setInspectedItem(updated)
     onNotify("Curator note updated")
   }
 
   const handleDeleteItem = (id: string, title: string) => {
-    const next = library.filter((x) => x.id !== id)
-    persistLibrary(next)
+    setLibrary(library.filter((x) => x.id !== id))
+    void removeLibraryItem(user?.uid, id)
     setInspectedItem(null)
     onNotify(`Removed "${title}" from My Vault`)
   }

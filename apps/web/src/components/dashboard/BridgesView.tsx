@@ -20,7 +20,8 @@ import {
 } from "@media-graph/shared"
 import { getFirebaseServices } from "@/lib/firebase"
 import { useThemeMode } from "@/hooks/useThemeMode"
-import { readStorageJson, saveLibraryItemIfNew, STORAGE_KEYS } from "@/lib/storage"
+import { useAuth } from "@/hooks/useAuth"
+import { subscribeLibrary, upsertLibraryItem } from "@/lib/vaultStore"
 import Antigravity from "@/components/ui/Antigravity"
 import EmptyState from "@/components/ui/EmptyState"
 import SoundtrackPromptInput, {
@@ -50,6 +51,7 @@ const ORBIT_POSITIONS: Array<{ x: number; y: number }> = [
 ]
 
 export default function BridgesView({ onNotify }: BridgesViewProps) {
+  const { user } = useAuth()
   const { isDark } = useThemeMode()
   const [library, setLibrary] = useState<LibraryItem[]>(SEED_LIBRARY_ITEMS)
   const [sourceItem, setSourceItem] = useState<LibraryItem>(SEED_LIBRARY_ITEMS[0])
@@ -61,9 +63,10 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
   const [pickerOpen, setPickerOpen] = useState(false)
 
   useEffect(() => {
-    const saved = readStorageJson<LibraryItem[] | null>(STORAGE_KEYS.LIBRARY, null)
-    if (saved && saved.length > 0) setLibrary(saved)
-  }, [])
+    return subscribeLibrary(user?.uid, (items) => {
+      if (items.length > 0) setLibrary(items)
+    })
+  }, [user?.uid])
 
   const runBridge = async (item: LibraryItem, format: MediaType | "all", twist?: string) => {
     setLoading(true)
@@ -97,7 +100,7 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
   }, [sourceItem.id, targetFormat])
 
   const handleSaveBridge = (node: BridgeNode) => {
-    const next = saveLibraryItemIfNew({
+    const item: LibraryItem = {
       id: `bridge-saved-${Date.now()}`,
       canonicalId: `bridge-${node.mediaType}-${Date.now()}`,
       title: node.title,
@@ -110,8 +113,8 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
       pacing: "measured",
       inferenceSource: "cloud",
       createdAt: Date.now(),
-    })
-    setLibrary(next)
+    }
+    void upsertLibraryItem(user?.uid, item).then(setLibrary)
     setSavedTitles((prev) => (prev.includes(node.title) ? prev : [...prev, node.title]))
     const listName =
       node.mediaType === "movie" ? "Watchlist" : node.mediaType === "book" ? "Reading List" : "Vault"

@@ -21,7 +21,8 @@ import {
 } from "@media-graph/shared"
 import { getFirebaseServices } from "@/lib/firebase"
 import { useThemeMode } from "@/hooks/useThemeMode"
-import { readStorageJson, STORAGE_KEYS, writeStorageJson } from "@/lib/storage"
+import { useAuth } from "@/hooks/useAuth"
+import { subscribeLibrary, upsertPlaylist, type VaultPlaylist } from "@/lib/vaultStore"
 import GradualBlur from "@/components/ui/GradualBlur"
 import InfiniteMenu, { type InfiniteMenuItem } from "@/components/ui/InfiniteMenu"
 import EmptyState from "@/components/ui/EmptyState"
@@ -29,7 +30,6 @@ import SoundtrackPromptInput, {
   type SoundtrackAttachment,
   type SoundtrackPhaseFilter,
 } from "@/components/ui/SoundtrackPromptInput"
-import type { VaultPlaylist } from "./VaultView"
 
 export interface SoundtracksViewProps {
   onNotify: (msg: string) => void
@@ -68,6 +68,7 @@ export default function SoundtracksView({
   defaultRoutingMode = "prefer_on_device",
   autoplaySpheres = true,
 }: SoundtracksViewProps) {
+  const { user } = useAuth()
   const { isDark } = useThemeMode()
   const [library, setLibrary] = useState<LibraryItem[]>(SEED_LIBRARY_ITEMS)
   const [routingMode, setRoutingMode] = useState<HybridRoutingMode>(defaultRoutingMode)
@@ -83,9 +84,8 @@ export default function SoundtracksView({
   }, [defaultRoutingMode])
 
   useEffect(() => {
-    const saved = readStorageJson<LibraryItem[] | null>(STORAGE_KEYS.LIBRARY, null)
-    if (saved && Array.isArray(saved)) setLibrary(saved)
-  }, [])
+    return subscribeLibrary(user?.uid, setLibrary)
+  }, [user?.uid])
 
   const sourceCandidates = useMemo(
     () => library.filter((item) => item.mediaType === "book" || item.mediaType === "movie"),
@@ -160,8 +160,7 @@ export default function SoundtracksView({
       })),
     }
 
-    const existing = readStorageJson<VaultPlaylist[]>(STORAGE_KEYS.PLAYLISTS, [])
-    writeStorageJson(STORAGE_KEYS.PLAYLISTS, [newPlaylist, ...existing])
+    void upsertPlaylist(user?.uid, newPlaylist)
     setSavedToVault(true)
     onNotify(`Saved "${newPlaylist.name}" to My Vault → Playlists`)
   }

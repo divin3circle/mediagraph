@@ -9,7 +9,9 @@ import {
 } from "@media-graph/shared"
 import { getFirebaseServices } from "@/lib/firebase"
 import { useThemeMode } from "@/hooks/useThemeMode"
+import { useAuth } from "@/hooks/useAuth"
 import { readStorageJson, STORAGE_KEYS, writeStorageJson } from "@/lib/storage"
+import { upsertLibraryItem, upsertPlaylist, type VaultPlaylist } from "@/lib/vaultStore"
 import {
   CIRCLE_COVER_POOL,
   CIRCLE_IMG_BASE,
@@ -26,13 +28,13 @@ import SoundtrackPromptInput, {
 import EmptyState from "@/components/ui/EmptyState"
 import CircleModals from "./circles/CircleModals"
 import ConsensusSpotlightCard from "./circles/ConsensusSpotlightCard"
-import type { VaultPlaylist } from "./VaultView"
 
 export interface CirclesViewProps {
   onNotify: (msg: string) => void
 }
 
 export default function CirclesView({ onNotify }: CirclesViewProps) {
+  const { user } = useAuth()
   const { isDark } = useThemeMode()
   const [circles, setCircles] = useState<SocialCircle[]>(SEED_CIRCLES)
   const [activeCircleId, setActiveCircleId] = useState<string>(SEED_CIRCLES[0].id)
@@ -170,17 +172,15 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
           coverUrl: p.coverUrl,
         })),
       }
-      const existing = readStorageJson<VaultPlaylist[]>(STORAGE_KEYS.PLAYLISTS, [])
-      writeStorageJson(STORAGE_KEYS.PLAYLISTS, [newPlaylist, ...existing])
+      void upsertPlaylist(user?.uid, newPlaylist)
       setSavedListDone(true)
       onNotify(`Saved "${newPlaylist.name}" to My Vault → Playlists`)
       return
     }
 
-    const existing = readStorageJson<Array<{ id: string; title: string }>>(STORAGE_KEYS.LIBRARY, [])
-    const newItems = picks
-      .filter((p) => !existing.some((e) => e.title.toLowerCase() === p.title.toLowerCase()))
-      .map((p, idx) => ({
+    for (let idx = 0; idx < picks.length; idx++) {
+      const p = picks[idx]
+      void upsertLibraryItem(user?.uid, {
         id: `circle-save-${Date.now()}-${idx}`,
         title: p.title,
         creator: p.creator,
@@ -193,8 +193,8 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
         canonicalId: `circle-${p.mediaType}-${Date.now()}-${idx}`,
         inferenceSource: "cloud",
         createdAt: Date.now(),
-      }))
-    writeStorageJson(STORAGE_KEYS.LIBRARY, [...newItems, ...existing])
+      })
+    }
     setSavedListDone(true)
     const dest = activeCircle.roomType === "book_club" ? "Reading List" : "Watchlist"
     onNotify(`Saved ${picks.length} ${activeCircle.name} picks to My Vault → ${dest}`)
