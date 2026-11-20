@@ -139,7 +139,7 @@ function ForYouBentoSkeleton() {
 export default function MediaGraphDashboard() {
   const router = useRouter()
   const queryClient = useQueryClient()
-  const { user, profile, refreshProfile, signOut } = useAuth()
+  const { user, profile, loading: authLoading, refreshProfile, signOut } = useAuth()
   const { isDark: dark, toggleTheme } = useThemeMode()
   const { config, updateConfig, resetWorkspace } = useAppConfig()
   const { showToast: showHaloToast } = useToast()
@@ -188,7 +188,8 @@ export default function MediaGraphDashboard() {
     isLoading: isForYouLoading,
     isFetching: isForYouFetching,
   } = useQuery<ForYouCacheBundle>({
-    queryKey: ["for-you", uid, seedContext.seedHash],
+    queryKey: ["for-you", uid],
+    enabled: !authLoading,
     staleTime: 30 * 60 * 1000,
     gcTime: 60 * 60 * 1000,
     queryFn: async () => {
@@ -227,12 +228,12 @@ export default function MediaGraphDashboard() {
         routingMode: config.defaultRoutingMode,
       }),
     onSuccess: (bundle) => {
-      queryClient.setQueryData(["for-you", uid, seedContext.seedHash], bundle)
+      queryClient.setQueryData(["for-you", uid], bundle)
       setCurrentIndex(0)
       if (bundle.source === "on-device-nano") {
         showToast("Refreshed locally with On-Device Gemini Nano")
       } else if (bundle.source === "local-graph") {
-        showToast("Refreshed using Local Taste Graph (no cloud credits used)")
+        showToast("Refreshed using Local Taste Graph")
       } else {
         showToast("Curated a fresh For You mix with Cloud AI")
       }

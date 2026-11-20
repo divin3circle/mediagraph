@@ -769,7 +769,7 @@ export default function OnboardingFlow() {
         forceCloud: true,
       })
         .then((bundle) => {
-          queryClient.setQueryData(["for-you", uid, seedHash], bundle)
+          queryClient.setQueryData(["for-you", uid], bundle)
         })
         .catch(() => {})
     },

@@ -52,11 +52,11 @@ function readLocalHistory(): Record<string, ForYouHistoryEntry[]> {
 
 export async function getCachedForYou(
   uid: string,
-  seedHash: string,
+  _seedHash?: string,
 ): Promise<ForYouCacheBundle | null> {
   const localAll = readLocalBundles()
   const local = localAll[uid]
-  if (local && local.items.length > 0 && (!seedHash || local.seedHash === seedHash)) {
+  if (local && local.items.length > 0) {
     return local
   }
 
@@ -66,7 +66,7 @@ export async function getCachedForYou(
       const snap = await getDoc(doc(db, "users", uid, "workspace", "for_you"))
       if (snap.exists()) {
         const remote = snap.data() as ForYouCacheBundle
-        if (remote.items?.length > 0 && (!seedHash || remote.seedHash === seedHash)) {
+        if (remote.items?.length > 0) {
           writeStorageJson(LOCAL_FOR_YOU_KEY, { ...localAll, [uid]: remote })
           return remote
         }
