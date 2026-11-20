@@ -40,9 +40,9 @@ import { readStorageJson, STORAGE_KEYS, writeStorageJson } from "@/lib/storage"
 import {
   computeSeedHash,
   getCachedForYou,
-  saveCachedForYou,
   type ForYouCacheBundle,
 } from "@/lib/forYouCache"
+import { generateForYouBundle } from "@/lib/forYouRouter"
 import { upsertLibraryItem } from "@/lib/vaultStore"
 import { FOR_YOU_ITEMS, type ForYouRecommendation } from "@/mock/forYouData"
 import VaultView from "./VaultView"
@@ -195,15 +195,16 @@ export default function MediaGraphDashboard() {
       const cached = await getCachedForYou(uid, seedContext.seedHash)
       if (cached) return cached
 
-      const res = await fetch("/api/for-you", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      try {
+        return await generateForYouBundle({
+          uid,
+          seedHash: seedContext.seedHash,
           seeds: seedContext.seeds,
           connectedPlatforms: seedContext.connectedPlatforms,
-        }),
-      })
-      if (!res.ok) {
+          plan: profile?.plan ?? "explorer",
+          routingMode: config.defaultRoutingMode,
+        })
+      } catch {
         return {
           uid,
           seedHash: seedContext.seedHash,
@@ -212,56 +213,32 @@ export default function MediaGraphDashboard() {
           generatedAt: Date.now(),
         }
       }
-      const data = (await res.json()) as {
-        source: "gemini" | "fallback"
-        generatedAt: number
-        items: ForYouRecommendation[]
-      }
-      const bundle: ForYouCacheBundle = {
-        uid,
-        seedHash: seedContext.seedHash,
-        items: data.items.length > 0 ? data.items : FOR_YOU_ITEMS,
-        source: data.source,
-        generatedAt: data.generatedAt,
-      }
-      await saveCachedForYou(bundle)
-      return bundle
     },
   })
 
   const refreshForYouMutation = useMutation({
-    mutationFn: async () => {
-      const res = await fetch("/api/for-you", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          seeds: seedContext.seeds,
-          connectedPlatforms: seedContext.connectedPlatforms,
-        }),
-      })
-      if (!res.ok) throw new Error("Failed to refresh recommendations")
-      const data = (await res.json()) as {
-        source: "gemini" | "fallback"
-        generatedAt: number
-        items: ForYouRecommendation[]
-      }
-      const bundle: ForYouCacheBundle = {
+    mutationFn: async () =>
+      generateForYouBundle({
         uid,
         seedHash: seedContext.seedHash,
-        items: data.items.length > 0 ? data.items : FOR_YOU_ITEMS,
-        source: data.source,
-        generatedAt: data.generatedAt,
-      }
-      await saveCachedForYou(bundle)
-      return bundle
-    },
+        seeds: seedContext.seeds,
+        connectedPlatforms: seedContext.connectedPlatforms,
+        plan: profile?.plan ?? "explorer",
+        routingMode: config.defaultRoutingMode,
+      }),
     onSuccess: (bundle) => {
       queryClient.setQueryData(["for-you", uid, seedContext.seedHash], bundle)
       setCurrentIndex(0)
-      showToast("Curated a fresh For You mix from your taste graph")
+      if (bundle.source === "on-device-nano") {
+        showToast("Refreshed locally with On-Device Gemini Nano")
+      } else if (bundle.source === "local-graph") {
+        showToast("Refreshed using Local Taste Graph (no cloud credits used)")
+      } else {
+        showToast("Curated a fresh For You mix with Cloud AI")
+      }
     },
     onError: () => {
-      showToast("Could not refresh right now — keeping cached picks")
+      showToast("Could not refresh right now — keeping your cached picks")
     },
   })
 

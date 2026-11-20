@@ -20,8 +20,8 @@ import { useAuth } from "@/hooks/useAuth"
 import { useDebounce } from "@/hooks/useDebounce"
 import { useToast } from "@/components/ui/ToastProvider"
 import { completeUserOnboarding } from "@/lib/userProfile"
-import { computeSeedHash, saveCachedForYou } from "@/lib/forYouCache"
-import type { ForYouRecommendation } from "@/mock/forYouData"
+import { computeSeedHash } from "@/lib/forYouCache"
+import { generateForYouBundle } from "@/lib/forYouRouter"
 import { PlatformLogo } from "./PlatformLogos"
 import type { CatalogSearchCategory, CatalogSearchItem } from "@/app/api/catalog/search/route"
 
@@ -753,7 +753,7 @@ export default function OnboardingFlow() {
         await refreshProfile()
       }
 
-      // Non-blocking pre-warm of personalized For You feed
+      // Non-blocking pre-warm of personalized For You feed (Tier 1 Cloud on first run)
       const uid = user?.uid ?? "guest"
       const seeds = selectedSeeds.map((s) => ({
         title: s.title,
@@ -761,32 +761,15 @@ export default function OnboardingFlow() {
         mediaType: s.mediaType,
       }))
       const seedHash = computeSeedHash(seeds, allPlatforms)
-      void fetch("/api/for-you", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ seeds, connectedPlatforms: allPlatforms }),
+      void generateForYouBundle({
+        uid,
+        seedHash,
+        seeds,
+        connectedPlatforms: allPlatforms,
+        forceCloud: true,
       })
-        .then((res) =>
-          res.ok
-            ? (res.json() as Promise<{
-                source: "gemini" | "fallback"
-                generatedAt: number
-                items: ForYouRecommendation[]
-              }>)
-            : null,
-        )
-        .then(async (data) => {
-          if (data && data.items.length > 0) {
-            const bundle = {
-              uid,
-              seedHash,
-              items: data.items,
-              source: data.source,
-              generatedAt: data.generatedAt,
-            }
-            await saveCachedForYou(bundle)
-            queryClient.setQueryData(["for-you", uid, seedHash], bundle)
-          }
+        .then((bundle) => {
+          queryClient.setQueryData(["for-you", uid, seedHash], bundle)
         })
         .catch(() => {})
     },
