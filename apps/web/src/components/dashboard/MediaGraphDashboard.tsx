@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useMemo, useState } from "react"
+import React, { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { AnimatePresence, motion } from "framer-motion"
@@ -40,6 +40,8 @@ import { readStorageJson, STORAGE_KEYS, writeStorageJson } from "@/lib/storage"
 import {
   computeSeedHash,
   getCachedForYou,
+  getForYouEngagement,
+  saveForYouEngagement,
   type ForYouCacheBundle,
 } from "@/lib/forYouCache"
 import { generateForYouBundle } from "@/lib/forYouRouter"
@@ -149,23 +151,49 @@ export default function MediaGraphDashboard() {
   const [formatFilter, setFormatFilter] = useState<"all" | "movie" | "book" | "music">("all")
   const [currentIndex, setCurrentIndex] = useState<number>(0)
 
-  // Engagement states per item ID
-  const [likedIds, setLikedIds] = useState<string[]>(["rec-br2049"])
+  // Engagement states per item ID (persisted to localStorage + Firestore)
+  const [likedIds, setLikedIds] = useState<string[]>([])
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([])
   const [savedListIds, setSavedListIds] = useState<string[]>([])
   const [playingId, setPlayingId] = useState<string | null>(null)
   const [commentOpen, setCommentOpen] = useState<boolean>(false)
-  const [commentsByItem, setCommentsByItem] = useState<Record<string, string[]>>({
-    "rec-br2049": ["Roger Deakins' amber fog scenes pair directly with Frank Herbert's Arrakis aesthetic."],
-    "rec-dune-book": ["Read chapters 4–8 with Brian Eno's 'An Ending (Ascent)' on loop."],
-  })
+  const [commentsByItem, setCommentsByItem] = useState<Record<string, string[]>>({})
   const [newComment, setNewComment] = useState<string>("")
+
+  const uid = user?.uid ?? "guest"
+
+  useEffect(() => {
+    if (authLoading) return
+    let active = true
+    void getForYouEngagement(uid).then((eng) => {
+      if (!active) return
+      setLikedIds(eng.likedIds)
+      setBookmarkedIds(eng.bookmarkedIds)
+      setSavedListIds(eng.savedListIds)
+      setCommentsByItem(eng.commentsByItem)
+    })
+    return () => {
+      active = false
+    }
+  }, [uid, authLoading])
+
+  const persistEngagement = (patch: Partial<{
+    likedIds: string[]
+    bookmarkedIds: string[]
+    savedListIds: string[]
+    commentsByItem: Record<string, string[]>
+  }>) => {
+    void saveForYouEngagement(uid, {
+      likedIds: patch.likedIds ?? likedIds,
+      bookmarkedIds: patch.bookmarkedIds ?? bookmarkedIds,
+      savedListIds: patch.savedListIds ?? savedListIds,
+      commentsByItem: patch.commentsByItem ?? commentsByItem,
+    })
+  }
 
   const showToast = (msg: string) => {
     showHaloToast({ title: msg, variant: "default" })
   }
-
-  const uid = user?.uid ?? "guest"
 
   const seedContext = useMemo(() => {
     const library = readStorageJson<LibraryItem[]>(STORAGE_KEYS.LIBRARY, [])
@@ -271,55 +299,86 @@ export default function MediaGraphDashboard() {
   }
 
   const toggleLike = (id: string, title: string) => {
-    setLikedIds((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-      if (!prev.includes(id)) showToast(`Liked "${title}" — Taste Graph updated`)
-      return next
-    })
+    const exists = likedIds.includes(id)
+    const next = exists ? likedIds.filter((x) => x !== id) : [...likedIds, id]
+    setLikedIds(next)
+    persistEngagement({ likedIds: next })
+    if (!exists) showToast(`Liked "${title}" — Taste Graph updated`)
   }
 
-  const toggleBookmark = (id: string, title: string) => {
-    setBookmarkedIds((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-      if (!prev.includes(id)) showToast(`Saved "${title}" to your Taste Vault`)
-      return next
-    })
+  const toggleBookmark = (item: ForYouRecommendation) => {
+    const exists = bookmarkedIds.includes(item.id)
+    const next = exists
+      ? bookmarkedIds.filter((x) => x !== item.id)
+      : [...bookmarkedIds, item.id]
+    setBookmarkedIds(next)
+    persistEngagement({ bookmarkedIds: next })
+    if (!exists) {
+      void upsertLibraryItem(uid, {
+        id: `vault-${item.id}`,
+        canonicalId: item.id,
+        title: item.title,
+        creator: item.creatorName,
+        mediaType: item.mediaType,
+        coverUrl: item.heroImage,
+        vibeTags: [item.eyebrow.toLowerCase(), "for-you"],
+        moodSummary: item.synopsis,
+        curatorNote: item.matchReason,
+        pacing: "measured",
+        inferenceSource: "cloud",
+        createdAt: Date.now(),
+      })
+      showToast(`Saved "${item.title}" to your Taste Vault`)
+    }
   }
 
   const toggleSavedList = (item: ForYouRecommendation) => {
-    setSavedListIds((prev) => {
-      const exists = prev.includes(item.id)
-      const next = exists ? prev.filter((x) => x !== item.id) : [...prev, item.id]
-      if (!exists) {
-        void upsertLibraryItem(uid, {
-          id: `vault-${item.id}`,
-          canonicalId: item.id,
-          title: item.title,
-          creator: item.creatorName,
-          mediaType: item.mediaType,
-          coverUrl: item.heroImage,
-          vibeTags: [item.eyebrow.toLowerCase(), "for-you"],
-          moodSummary: item.synopsis,
-          curatorNote: item.matchReason,
-          pacing: "measured",
-          inferenceSource: "cloud",
-          createdAt: Date.now(),
-        })
-      }
-      showToast(exists ? `Removed "${item.title}"` : `✓ ${item.addedButtonLabel}: "${item.title}"`)
-      return next
-    })
+    const exists = savedListIds.includes(item.id)
+    const next = exists
+      ? savedListIds.filter((x) => x !== item.id)
+      : [...savedListIds, item.id]
+    setSavedListIds(next)
+    persistEngagement({ savedListIds: next })
+    if (!exists) {
+      void upsertLibraryItem(uid, {
+        id: `vault-${item.id}`,
+        canonicalId: item.id,
+        title: item.title,
+        creator: item.creatorName,
+        mediaType: item.mediaType,
+        coverUrl: item.heroImage,
+        vibeTags: [item.eyebrow.toLowerCase(), "for-you"],
+        moodSummary: item.synopsis,
+        curatorNote: item.matchReason,
+        pacing: "measured",
+        inferenceSource: "cloud",
+        createdAt: Date.now(),
+      })
+    }
+    showToast(exists ? `Removed "${item.title}"` : `✓ ${item.addedButtonLabel}: "${item.title}"`)
   }
 
   const handleAddComment = (e: React.FormEvent) => {
     e.preventDefault()
     if (!newComment.trim()) return
-    setCommentsByItem((prev) => ({
-      ...prev,
-      [activeItem.id]: [...(prev[activeItem.id] || []), newComment.trim()],
-    }))
+    const nextComments = {
+      ...commentsByItem,
+      [activeItem.id]: [...(commentsByItem[activeItem.id] || []), newComment.trim()],
+    }
+    setCommentsByItem(nextComments)
+    persistEngagement({ commentsByItem: nextComments })
     setNewComment("")
-    showToast("Curator note added")
+    showToast("Curator note saved")
+  }
+
+  const getContextActionUrl = (item: ForYouRecommendation) => {
+    if (item.mediaType === "movie") {
+      return `https://www.youtube.com/results?search_query=${encodeURIComponent(`${item.title} ${item.creatorName} official trailer`)}`
+    }
+    if (item.mediaType === "music") {
+      return `https://music.apple.com/us/search?term=${encodeURIComponent(`${item.title} ${item.creatorName}`)}`
+    }
+    return `https://www.goodreads.com/search?q=${encodeURIComponent(`${item.title} ${item.creatorName}`)}`
   }
 
   const LogoSlot = (
@@ -566,16 +625,17 @@ export default function MediaGraphDashboard() {
                   </div>
 
                   {/* Bottom Context Action Link */}
-                  <button
-                    type="button"
-                    onClick={() => showToast(`Opening ${activeItem.title} on ${activeItem.platformPill}...`)}
+                  <a
+                    href={getContextActionUrl(activeItem)}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="absolute bottom-3.5 left-3.5 inline-flex items-center gap-2.5 text-white text-sm sm:text-base font-medium hover:opacity-90 transition-opacity cursor-pointer"
                   >
                     <span>{activeItem.contextActionLabel}</span>
                     <span className="size-7 rounded-full border border-white/75 flex items-center justify-center">
                       <ArrowUpRight className="size-3.5" />
                     </span>
-                  </button>
+                  </a>
                 </motion.div>
 
                 {/* Right Stacked Score Tiles */}
@@ -804,7 +864,7 @@ export default function MediaGraphDashboard() {
 
                 <button
                   type="button"
-                  onClick={() => toggleBookmark(activeItem.id, activeItem.title)}
+                  onClick={() => toggleBookmark(activeItem)}
                   aria-label="Bookmark to Vault"
                   className={`size-9 rounded-full flex items-center justify-center backdrop-blur-xl transition-transform active:scale-90 cursor-pointer ${
                     isBookmarked

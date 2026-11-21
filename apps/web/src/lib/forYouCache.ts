@@ -26,8 +26,16 @@ export interface ForYouHistoryEntry {
   generatedAt: number
 }
 
+export interface ForYouEngagementState {
+  likedIds: string[]
+  bookmarkedIds: string[]
+  savedListIds: string[]
+  commentsByItem: Record<string, string[]>
+}
+
 const LOCAL_FOR_YOU_KEY = "mediagraph_for_you_v1"
 const LOCAL_HISTORY_KEY = "mediagraph_for_you_history_v1"
+const LOCAL_ENGAGEMENT_KEY = "mediagraph_for_you_engagement_v1"
 const MAX_HISTORY_ENTRIES = 120
 
 export function computeSeedHash(
@@ -155,4 +163,63 @@ export async function appendForYouHistory(
   }
 
   return merged
+}
+
+const EMPTY_ENGAGEMENT: ForYouEngagementState = {
+  likedIds: [],
+  bookmarkedIds: [],
+  savedListIds: [],
+  commentsByItem: {},
+}
+
+export async function getForYouEngagement(uid: string): Promise<ForYouEngagementState> {
+  const localAll = readStorageJson<Record<string, ForYouEngagementState>>(
+    LOCAL_ENGAGEMENT_KEY,
+    {},
+  )
+  const local = localAll[uid]
+
+  const { db } = getFirebaseServices()
+  if (db && uid !== "guest") {
+    try {
+      const snap = await getDoc(doc(db, "users", uid, "workspace", "for_you_engagement"))
+      if (snap.exists()) {
+        const remote = snap.data() as ForYouEngagementState
+        const normalized: ForYouEngagementState = {
+          likedIds: remote.likedIds ?? [],
+          bookmarkedIds: remote.bookmarkedIds ?? [],
+          savedListIds: remote.savedListIds ?? [],
+          commentsByItem: remote.commentsByItem ?? {},
+        }
+        writeStorageJson(LOCAL_ENGAGEMENT_KEY, { ...localAll, [uid]: normalized })
+        return normalized
+      }
+    } catch {
+      // Fall back to local engagement cache
+    }
+  }
+
+  return local ?? EMPTY_ENGAGEMENT
+}
+
+export async function saveForYouEngagement(
+  uid: string,
+  state: ForYouEngagementState,
+): Promise<void> {
+  const localAll = readStorageJson<Record<string, ForYouEngagementState>>(
+    LOCAL_ENGAGEMENT_KEY,
+    {},
+  )
+  writeStorageJson(LOCAL_ENGAGEMENT_KEY, { ...localAll, [uid]: state })
+
+  const { db } = getFirebaseServices()
+  if (db && uid !== "guest") {
+    try {
+      await setDoc(doc(db, "users", uid, "workspace", "for_you_engagement"), state, {
+        merge: true,
+      })
+    } catch {
+      // Local cache retains state offline
+    }
+  }
 }
