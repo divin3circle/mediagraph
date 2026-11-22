@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useEffect, useMemo, useState } from "react"
+import React, { useEffect, useMemo, useRef, useState } from "react"
 import { motion } from "framer-motion"
 import {
   BookmarkPlus,
@@ -42,25 +42,67 @@ interface SoundtrackItem extends CrossMediaMatch {
   phase: "Opening" | "Tension" | "Climax" | "Afterglow"
   duration: string
   coverUrl: string
+  previewUrl?: string
 }
 
 interface SoundtrackMenuNode extends InfiniteMenuItem {
   track: SoundtrackItem
 }
 
-const IMG_BASE = "https://kedhar-components.pages.dev/easel-showcase-template/"
-const COVER_POOL = ["a6", "b6", "b1", "b5", "a4", "c4", "a3", "c5"]
+const DEFAULT_TRACK_COVER =
+  "https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/99/3b/d1/993bd1fa-13ab-7898-6993-bc4da32be961/00724356364752.rgb.jpg/600x600bb.jpg"
+const SOUNDTRACK_CACHE_KEY = "mediagraph_soundtracks_cache_v1"
 
 const PHASES: Array<SoundtrackItem["phase"]> = ["Opening", "Tension", "Climax", "Afterglow"]
 
-function buildInitialTracks(source: LibraryItem, matches: CrossMediaMatch[]): SoundtrackItem[] {
-  return matches.map((m, idx) => ({
-    ...m,
-    id: `st-${source.id}-${idx}-${Date.now()}`,
-    phase: PHASES[idx % PHASES.length],
-    duration: ["4:24", "5:18", "6:11", "4:45", "3:58"][idx % 5],
-    coverUrl: `${IMG_BASE}${COVER_POOL[idx % COVER_POOL.length]}.webp`,
-  }))
+function formatMs(ms?: number): string | null {
+  if (!ms || !Number.isFinite(ms)) return null
+  const totalSec = Math.round(ms / 1000)
+  return `${Math.floor(totalSec / 60)}:${(totalSec % 60).toString().padStart(2, "0")}`
+}
+
+async function enrichSoundtrackMatches(
+  source: LibraryItem,
+  matches: CrossMediaMatch[],
+): Promise<SoundtrackItem[]> {
+  return Promise.all(
+    matches.map(async (m, idx) => {
+      let coverUrl = DEFAULT_TRACK_COVER
+      let duration = ["4:24", "5:18", "6:11", "4:45", "3:58"][idx % 5]
+      let previewUrl: string | undefined
+
+      try {
+        const res = await fetch(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(`${m.title} ${m.creator}`)}&media=music&entity=song&limit=1`,
+          { signal: AbortSignal.timeout(3000) },
+        )
+        if (res.ok) {
+          const data = (await res.json()) as {
+            results?: Array<{
+              artworkUrl100?: string
+              trackTimeMillis?: number
+              previewUrl?: string
+            }>
+          }
+          const hit = data.results?.[0]
+          if (hit) {
+            if (hit.artworkUrl100) coverUrl = hit.artworkUrl100.replace("100x100bb", "600x600bb")
+            duration = formatMs(hit.trackTimeMillis) ?? duration
+            if (hit.previewUrl) previewUrl = hit.previewUrl
+          }
+        }
+      } catch {}
+
+      return {
+        ...m,
+        id: `st-${source.id}-${idx}-${Date.now()}`,
+        phase: PHASES[idx % PHASES.length],
+        duration,
+        coverUrl,
+        previewUrl,
+      }
+    }),
+  )
 }
 
 export default function SoundtracksView({
@@ -78,13 +120,21 @@ export default function SoundtracksView({
   const [generating, setGenerating] = useState(false)
   const [playingTrackId, setPlayingTrackId] = useState<string | null>(null)
   const [savedToVault, setSavedToVault] = useState(false)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
 
   useEffect(() => {
     setRoutingMode(defaultRoutingMode)
   }, [defaultRoutingMode])
 
   useEffect(() => {
-    return subscribeLibrary(user?.uid, setLibrary)
+    const unsub = subscribeLibrary(user?.uid, setLibrary)
+    return () => {
+      unsub()
+      if (audioRef.current) {
+        audioRef.current.pause()
+        audioRef.current = null
+      }
+    }
   }, [user?.uid])
 
   const sourceCandidates = useMemo(
@@ -101,7 +151,20 @@ export default function SoundtracksView({
     item: LibraryItem,
     mode: HybridRoutingMode,
     tweakNote?: string,
+    forceRefresh = false,
   ) => {
+    const cacheKey = `${item.id}::${mode}`
+    if (!tweakNote && !forceRefresh && typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem(SOUNDTRACK_CACHE_KEY)
+        const parsed = raw ? (JSON.parse(raw) as Record<string, SoundtrackItem[]>) : {}
+        if (parsed[cacheKey] && parsed[cacheKey].length > 0) {
+          setTracks(parsed[cacheKey])
+          return
+        }
+      } catch {}
+    }
+
     setGenerating(true)
     setSavedToVault(false)
     try {
@@ -111,8 +174,16 @@ export default function SoundtracksView({
         routingMode: mode,
         tweakNote,
       })
-      const built = buildInitialTracks(item, res.matches)
+      const built = await enrichSoundtrackMatches(item, res.matches)
       setTracks(built)
+      if (!tweakNote && typeof window !== "undefined") {
+        try {
+          const raw = window.localStorage.getItem(SOUNDTRACK_CACHE_KEY)
+          const parsed = raw ? (JSON.parse(raw) as Record<string, SoundtrackItem[]>) : {}
+          parsed[cacheKey] = built
+          window.localStorage.setItem(SOUNDTRACK_CACHE_KEY, JSON.stringify(parsed))
+        } catch {}
+      }
       if (tweakNote) {
         onNotify(`Tuned soundtrack for "${item.title}"`)
       }
@@ -158,6 +229,7 @@ export default function SoundtracksView({
         artist: t.creator,
         duration: t.duration,
         coverUrl: t.coverUrl,
+        previewUrl: t.previewUrl,
       })),
     }
 
@@ -168,14 +240,51 @@ export default function SoundtracksView({
 
   const handleRemoveTrack = (id: string) => {
     setTracks((prev) => prev.filter((t) => t.id !== id))
-    if (playingTrackId === id) setPlayingTrackId(null)
+    if (playingTrackId === id) {
+      audioRef.current?.pause()
+      setPlayingTrackId(null)
+    }
     onNotify("Removed track from sphere")
   }
 
-  const togglePlayTrack = (tr: SoundtrackItem) => {
-    const next = playingTrackId === tr.id ? null : tr.id
-    setPlayingTrackId(next)
-    if (next) onNotify(`▶ Playing "${tr.title}" by ${tr.creator}`)
+  const togglePlayTrack = async (tr: SoundtrackItem) => {
+    if (playingTrackId === tr.id) {
+      audioRef.current?.pause()
+      setPlayingTrackId(null)
+      return
+    }
+
+    let previewUrl = tr.previewUrl
+    if (!previewUrl) {
+      try {
+        const res = await fetch(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(`${tr.title} ${tr.creator}`)}&media=music&entity=song&limit=1`,
+        )
+        if (res.ok) {
+          const data = (await res.json()) as {
+            results?: Array<{ previewUrl?: string }>
+          }
+          previewUrl = data.results?.[0]?.previewUrl
+        }
+      } catch {}
+    }
+
+    if (audioRef.current) {
+      audioRef.current.pause()
+      audioRef.current = null
+    }
+
+    if (previewUrl) {
+      const audio = new Audio(previewUrl)
+      audio.onended = () => setPlayingTrackId(null)
+      audioRef.current = audio
+      void audio.play().catch(() => {})
+      setPlayingTrackId(tr.id)
+      onNotify(`▶ Playing preview: "${tr.title}" by ${tr.creator}`)
+    } else {
+      setPlayingTrackId(tr.id)
+      onNotify(`▶ Playing "${tr.title}" by ${tr.creator}`)
+    }
   }
 
   const handlePromptSubmit = (prompt: string, attachments: SoundtrackAttachment[]) => {
@@ -220,7 +329,7 @@ export default function SoundtracksView({
 
         <button
           type="button"
-          onClick={() => activeSource && runGeneration(activeSource, routingMode)}
+          onClick={() => activeSource && runGeneration(activeSource, routingMode, undefined, true)}
           disabled={generating}
           className="h-8 px-3.5 rounded-full border border-border bg-card text-xs font-medium text-foreground hover:bg-secondary inline-flex items-center gap-1.5 cursor-pointer shrink-0"
         >
