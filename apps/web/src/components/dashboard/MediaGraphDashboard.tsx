@@ -45,7 +45,12 @@ import {
   type ForYouCacheBundle,
 } from "@/lib/forYouCache"
 import { generateForYouBundle } from "@/lib/forYouRouter"
-import { upsertLibraryItem } from "@/lib/vaultStore"
+import {
+  removeLibraryItem,
+  subscribePlaylists,
+  upsertLibraryItem,
+  upsertPlaylist,
+} from "@/lib/vaultStore"
 import { FOR_YOU_ITEMS, type ForYouRecommendation } from "@/mock/forYouData"
 import VaultView from "./VaultView"
 import SoundtracksView from "./SoundtracksView"
@@ -354,6 +359,39 @@ export default function MediaGraphDashboard() {
         inferenceSource: "cloud",
         createdAt: Date.now(),
       })
+
+      if (item.mediaType === "music") {
+        const trackId = `tr-${item.id}`
+        const unsub = subscribePlaylists(uid, (currentPlaylists) => {
+          unsub()
+          const targetId = "pl-for-you-saved"
+          const existingPl = currentPlaylists.find((p) => p.id === targetId)
+          const newTrack = {
+            id: trackId,
+            title: item.title,
+            artist: item.creatorName,
+            duration: item.playDuration || "3:42",
+            coverUrl: item.heroImage,
+          }
+          const updatedPl = existingPl
+            ? {
+                ...existingPl,
+                tracks: existingPl.tracks.some((t) => t.id === trackId)
+                  ? existingPl.tracks
+                  : [newTrack, ...existingPl.tracks],
+              }
+            : {
+                id: targetId,
+                name: "For You Saved Music",
+                description: "Albums & tracks saved from your personalized For You mix.",
+                vibeTag: "for-you",
+                tracks: [newTrack],
+              }
+          void upsertPlaylist(uid, updatedPl)
+        })
+      }
+    } else {
+      void removeLibraryItem(uid, `vault-${item.id}`)
     }
     showToast(exists ? `Removed "${item.title}"` : `✓ ${item.addedButtonLabel}: "${item.title}"`)
   }
