@@ -20,6 +20,7 @@ export interface PlaylistTrack {
   artist: string
   duration: string
   coverUrl: string
+  previewUrl?: string
 }
 
 export interface VaultPlaylist {
@@ -29,8 +30,6 @@ export interface VaultPlaylist {
   vibeTag: string
   tracks: PlaylistTrack[]
 }
-
-const IMG_BASE = "https://kedhar-components.pages.dev/easel-showcase-template/"
 
 export const SEED_PLAYLISTS: VaultPlaylist[] = [
   {
@@ -45,28 +44,38 @@ export const SEED_PLAYLISTS: VaultPlaylist[] = [
         title: "An Ending (Ascent)",
         artist: "Brian Eno",
         duration: "4:24",
-        coverUrl: IMG_BASE + "a6.webp",
+        coverUrl:
+          "https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/99/3b/d1/993bd1fa-13ab-7898-6993-bc4da32be961/00724356364752.rgb.jpg/600x600bb.jpg",
+        previewUrl:
+          "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/39/f0/83/39f083d2-f807-039c-936c-819ff0fbb225/mzaf_2664632352612945926.plus.aac.p.m4a",
       },
       {
         id: "tr-2",
         title: "Time",
         artist: "Hans Zimmer",
         duration: "4:35",
-        coverUrl: IMG_BASE + "a1.webp",
+        coverUrl:
+          "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/2b/62/eb/2b62ebd7-aa99-988a-0fee-714162f6fbeb/093624965008.jpg/600x600bb.jpg",
+        previewUrl:
+          "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/e0/1d/a4/e01da4a2-a75f-7ebf-9971-3d49e17efc57/mzaf_10500078769097048384.plus.aac.p.m4a",
       },
       {
         id: "tr-3",
         title: "Substrata",
         artist: "Biosphere",
         duration: "5:12",
-        coverUrl: IMG_BASE + "b5.webp",
+        coverUrl:
+          "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/9b/dc/4e/9bdc4ea6-89dc-bd60-2252-63ec068eed66/5050580665347.png/600x600bb.jpg",
       },
       {
         id: "tr-4",
         title: "andata",
         artist: "Ryuichi Sakamoto",
         duration: "4:16",
-        coverUrl: IMG_BASE + "b1.webp",
+        coverUrl:
+          "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/b9/7a/02/b97a0206-d37b-43c8-dda3-6f9795f8e00c/196872221275.jpg/600x600bb.jpg",
+        previewUrl:
+          "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/43/be/ad/43beadfc-d149-2fea-3de1-c4f80681d366/mzaf_17231525775461443514.plus.aac.p.m4a",
       },
     ],
   },
@@ -82,21 +91,26 @@ export const SEED_PLAYLISTS: VaultPlaylist[] = [
         title: "Weird Fishes / Arpeggi",
         artist: "Radiohead",
         duration: "5:18",
-        coverUrl: IMG_BASE + "b6.webp",
+        coverUrl:
+          "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/dd/50/c7/dd50c790-99ac-d3d0-f688-167c4c4f4c84/634904032463.png/600x600bb.jpg",
       },
       {
         id: "tr-6",
         title: "Waltz for Debby",
         artist: "Bill Evans Trio",
         duration: "6:54",
-        coverUrl: IMG_BASE + "a3.webp",
+        coverUrl:
+          "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/28/a1/59/28a1595d-5592-2490-0399-1c802c34e327/10CMGIM00782.rgb.jpg/600x600bb.jpg",
+        previewUrl:
+          "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/4b/d6/62/4bd662a5-1435-85c2-3fd4-f95f4999f077/mzaf_4342118010685951964.plus.aac.p.m4a",
       },
       {
         id: "tr-7",
         title: "On the Nature of Daylight",
         artist: "Max Richter",
         duration: "6:11",
-        coverUrl: IMG_BASE + "a4.webp",
+        coverUrl:
+          "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/58/ec/d7/58ecd75d-8df8-c05f-5e1a-b144292c6493/17UM1IM64259.rgb.jpg/600x600bb.jpg",
       },
     ],
   },
@@ -112,21 +126,24 @@ export const SEED_PLAYLISTS: VaultPlaylist[] = [
         title: "Blade Runner Blues",
         artist: "Vangelis",
         duration: "8:53",
-        coverUrl: IMG_BASE + "b4.webp",
+        coverUrl:
+          "https://image.tmdb.org/t/p/w500/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg",
       },
       {
         id: "tr-9",
         title: "Archangel",
         artist: "Burial",
         duration: "3:58",
-        coverUrl: IMG_BASE + "a2.webp",
+        coverUrl:
+          "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/9d/0f/1c/9d0f1c2b-2fae-d8ac-3920-ce9ec5bc85b5/7982.jpg/600x600bb.jpg",
       },
       {
         id: "tr-10",
         title: "Xtal",
         artist: "Aphex Twin",
         duration: "4:54",
-        coverUrl: IMG_BASE + "c4.webp",
+        coverUrl:
+          "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/bd/8e/13/bd8e1358-b367-a689-cb84-cebd0b067dc4/634904078263.png/600x600bb.jpg",
       },
     ],
   },

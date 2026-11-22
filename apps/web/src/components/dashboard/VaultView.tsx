@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useEffect, useMemo, useState } from "react"
+import React, { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { AnimatePresence, motion } from "framer-motion"
 import {
@@ -52,7 +52,18 @@ export interface VaultViewProps {
 
 type CollectionTab = "all" | "watchlist" | "reading_list" | "playlists"
 
-const IMG_BASE = "https://kedhar-components.pages.dev/easel-showcase-template/"
+const DEFAULT_MUSIC_COVER =
+  "https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/99/3b/d1/993bd1fa-13ab-7898-6993-bc4da32be961/00724356364752.rgb.jpg/600x600bb.jpg"
+const DEFAULT_MEDIA_COVER =
+  "https://image.tmdb.org/t/p/w500/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg"
+
+function formatDurationMs(ms?: number): string {
+  if (!ms || !Number.isFinite(ms)) return "3:42"
+  const totalSec = Math.round(ms / 1000)
+  const mins = Math.floor(totalSec / 60)
+  const secs = totalSec % 60
+  return `${mins}:${secs.toString().padStart(2, "0")}`
+}
 
 export default function VaultView({ onNotify }: VaultViewProps) {
   const { user } = useAuth()
@@ -88,6 +99,7 @@ export default function VaultView({ onNotify }: VaultViewProps) {
   const [playingTrackId, setPlayingTrackId] = useState<string | null>(null)
   const [newTrackTitle, setNewTrackTitle] = useState("")
   const [newTrackArtist, setNewTrackArtist] = useState("")
+  const audioRef = useRef<HTMLAudioElement | null>(null)
 
   useEffect(() => {
     const unsubLib = subscribeLibrary(user?.uid, setLibrary)
@@ -95,8 +107,52 @@ export default function VaultView({ onNotify }: VaultViewProps) {
     return () => {
       unsubLib()
       unsubPl()
+      if (audioRef.current) {
+        audioRef.current.pause()
+        audioRef.current = null
+      }
     }
   }, [user?.uid])
+
+  const handleTogglePlayTrack = async (track: PlaylistTrack) => {
+    if (playingTrackId === track.id) {
+      audioRef.current?.pause()
+      setPlayingTrackId(null)
+      return
+    }
+
+    let previewUrl = track.previewUrl
+    if (!previewUrl) {
+      try {
+        const res = await fetch(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(`${track.title} ${track.artist}`)}&media=music&entity=song&limit=1`,
+        )
+        if (res.ok) {
+          const data = (await res.json()) as {
+            results?: Array<{ previewUrl?: string }>
+          }
+          previewUrl = data.results?.[0]?.previewUrl
+        }
+      } catch {}
+    }
+
+    if (audioRef.current) {
+      audioRef.current.pause()
+      audioRef.current = null
+    }
+
+    if (previewUrl) {
+      const audio = new Audio(previewUrl)
+      audio.onended = () => setPlayingTrackId(null)
+      audioRef.current = audio
+      void audio.play().catch(() => {})
+      setPlayingTrackId(track.id)
+      onNotify(`▶ Playing preview: "${track.title}" by ${track.artist}`)
+    } else {
+      setPlayingTrackId(track.id)
+      onNotify(`▶ Playing "${track.title}" by ${track.artist}`)
+    }
+  }
 
   const handleCreatePlaylist = (e: React.FormEvent) => {
     e.preventDefault()
@@ -112,7 +168,9 @@ export default function VaultView({ onNotify }: VaultViewProps) {
           title: "An Ending (Ascent)",
           artist: "Brian Eno",
           duration: "4:24",
-          coverUrl: IMG_BASE + "a6.webp",
+          coverUrl: DEFAULT_MUSIC_COVER,
+          previewUrl:
+            "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/39/f0/83/39f083d2-f807-039c-936c-819ff0fbb225/mzaf_2664632352612945926.plus.aac.p.m4a",
         },
       ],
     }
@@ -124,15 +182,47 @@ export default function VaultView({ onNotify }: VaultViewProps) {
     onNotify(`Created playlist "${created.name}"`)
   }
 
-  const handleAddTrackToPlaylist = (e: React.FormEvent) => {
+  const handleAddTrackToPlaylist = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!activePlaylist || !newTrackTitle.trim()) return
+
+    const queryTitle = newTrackTitle.trim()
+    const queryArtist = newTrackArtist.trim()
+    let coverUrl = DEFAULT_MUSIC_COVER
+    let duration = "3:42"
+    let artist = queryArtist || "Featured Artist"
+    let previewUrl: string | undefined
+
+    try {
+      const res = await fetch(
+        `https://itunes.apple.com/search?term=${encodeURIComponent(`${queryTitle} ${queryArtist}`.trim())}&media=music&entity=song&limit=1`,
+      )
+      if (res.ok) {
+        const data = (await res.json()) as {
+          results?: Array<{
+            artworkUrl100?: string
+            artistName?: string
+            trackTimeMillis?: number
+            previewUrl?: string
+          }>
+        }
+        const hit = data.results?.[0]
+        if (hit) {
+          if (hit.artworkUrl100) coverUrl = hit.artworkUrl100.replace("100x100bb", "600x600bb")
+          if (hit.artistName && !queryArtist) artist = hit.artistName
+          if (hit.trackTimeMillis) duration = formatDurationMs(hit.trackTimeMillis)
+          if (hit.previewUrl) previewUrl = hit.previewUrl
+        }
+      }
+    } catch {}
+
     const track: PlaylistTrack = {
       id: "tr-" + Date.now(),
-      title: newTrackTitle.trim(),
-      artist: newTrackArtist.trim() || "Featured Artist",
-      duration: "3:42",
-      coverUrl: IMG_BASE + "b6.webp",
+      title: queryTitle,
+      artist,
+      duration,
+      coverUrl,
+      previewUrl,
     }
     const updated = { ...activePlaylist, tracks: [...activePlaylist.tracks, track] }
     setPlaylists(playlists.map((p) => (p.id === updated.id ? updated : p)))
@@ -162,7 +252,7 @@ export default function VaultView({ onNotify }: VaultViewProps) {
       const { app } = getFirebaseServices()
       const res = await extractMediaFromRawInput(captureInput, app, "prefer_on_device")
 
-      let coverUrl = "https://kedhar-components.pages.dev/easel-showcase-template/a2.webp"
+      let coverUrl = DEFAULT_MEDIA_COVER
       let canonicalId = `${res.data.mediaType}:${res.data.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
 
       if (typeof navigator === "undefined" || navigator.onLine) {
@@ -1001,9 +1091,7 @@ export default function VaultView({ onNotify }: VaultViewProps) {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation()
-                              const next = isTrackPlaying ? null : tr.id
-                              setPlayingTrackId(next)
-                              if (next) onNotify(`▶ Playing "${tr.title}" by ${tr.artist}`)
+                              void handleTogglePlayTrack(tr)
                             }}
                             className="size-8 rounded-full bg-foreground text-background flex items-center justify-center cursor-pointer"
                             aria-label={isTrackPlaying ? "Pause" : "Play"}
