@@ -32,7 +32,7 @@ export function subscribeUserCircles(
   onData: (circles: SocialCircle[]) => void,
 ): () => void {
   const local = readStorageJson<SocialCircle[] | null>(STORAGE_KEYS.CIRCLES, null)
-  onData(local ?? SEED_CIRCLES)
+  onData(local ?? [])
 
   const { db } = getFirebaseServices()
   if (!db || !uid) return () => {}
@@ -47,7 +47,7 @@ export function subscribeUserCircles(
     (snap) => {
       if (snap.empty) {
         const currentLocal = readStorageJson<SocialCircle[] | null>(STORAGE_KEYS.CIRCLES, null)
-        if (currentLocal && currentLocal.length === 0) onData([])
+        if (!currentLocal || currentLocal.length === 0) onData([])
         return
       }
       const docs = snap.docs.map((d) => d.data() as FirestoreCircleDoc)

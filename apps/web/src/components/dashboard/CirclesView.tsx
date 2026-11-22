@@ -56,8 +56,8 @@ async function enrichCirclePickCover(
 export default function CirclesView({ onNotify }: CirclesViewProps) {
   const { user } = useAuth()
   const { isDark } = useThemeMode()
-  const [circles, setCircles] = useState<SocialCircle[]>(SEED_CIRCLES)
-  const [activeCircleId, setActiveCircleId] = useState<string>(SEED_CIRCLES[0].id)
+  const [circles, setCircles] = useState<SocialCircle[]>([])
+  const [activeCircleId, setActiveCircleId] = useState<string>("")
   const [picks, setPicks] = useState<ConsensusCard[]>([])
   const [focusedPickIdx, setFocusedPickIdx] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -272,16 +272,41 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
 
   if (!activeCircle) {
     return (
-      <div className="w-full py-12">
-        <EmptyState
-          icon={<Users className="size-6" />}
-          title="You're not in any Social Circles yet"
-          description="Create a Watch Night, Book Club, or Listening Circle and invite friends—or join an existing circle with a code."
-          actionLabel="Create a Circle"
-          onAction={() => setModalOpen("create")}
-          secondaryLabel="Join with Code"
-          onSecondaryAction={() => setModalOpen("join")}
-        />
+      <div className="relative w-full min-h-[72vh] flex items-center justify-center py-12">
+        {/* FULL-SCREEN DRIFTWALL BACKGROUND + ADAPTIVE BLUR */}
+        <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+          <DriftWall
+            items={wallItems}
+            columns={5}
+            tileWidth={210}
+            tileHeight={140}
+            gap={18}
+            speed={26}
+            dim={0.55}
+            fade={0.55}
+            overlayColor={isDark ? "#09090b" : "#f4f4f5"}
+          />
+          <div
+            className={`absolute inset-0 ${
+              isDark
+                ? "backdrop-blur-[10px] bg-background/40"
+                : "backdrop-blur-[4px] bg-background/25"
+            }`}
+          />
+        </div>
+
+        <div className="relative z-10 w-full md:mt-14">
+          <EmptyState
+            icon={<Users className="size-6" />}
+            title="You're not in any Social Circles yet"
+            description="Create a Watch Night, Book Club, or Listening Circle and invite friends—or join an existing circle with a code."
+            actionLabel="Create a Circle"
+            onAction={() => setModalOpen("create")}
+            secondaryLabel="Join with Code"
+            onSecondaryAction={() => setModalOpen("join")}
+          />
+        </div>
+
         <CircleModals
           modalOpen={modalOpen}
           onClose={() => setModalOpen(null)}
