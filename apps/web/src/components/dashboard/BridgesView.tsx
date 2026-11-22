@@ -40,8 +40,23 @@ interface BridgeNode extends CrossMediaMatch {
   y: number
 }
 
-const IMG_BASE = "https://kedhar-components.pages.dev/easel-showcase-template/"
-const COVER_POOL = ["c1", "b4", "a5", "c6", "b2", "a2", "c3", "b1"]
+const DEFAULT_COVER =
+  "https://image.tmdb.org/t/p/w500/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg"
+const BRIDGES_CACHE_KEY = "mediagraph_bridges_cache_v1"
+
+async function enrichCover(title: string, mediaType: MediaType): Promise<string> {
+  try {
+    const res = await fetch(
+      `/api/enrich?title=${encodeURIComponent(title)}&mediaType=${encodeURIComponent(mediaType)}`,
+      { signal: AbortSignal.timeout(3500) },
+    )
+    if (res.ok) {
+      const data = (await res.json()) as { coverUrl?: string }
+      if (data.coverUrl) return data.coverUrl
+    }
+  } catch {}
+  return DEFAULT_COVER
+}
 
 const ORBIT_POSITIONS: Array<{ x: number; y: number }> = [
   { x: 24, y: 26 },
@@ -64,11 +79,28 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
 
   useEffect(() => {
     return subscribeLibrary(user?.uid, (items) => {
-      if (items.length > 0) setLibrary(items)
+      if (items.length > 0) {
+        setLibrary(items)
+        setSourceItem((prev) =>
+          prev.id === SEED_LIBRARY_ITEMS[0].id && items[0].id !== prev.id ? items[0] : prev,
+        )
+      }
     })
   }, [user?.uid])
 
   const runBridge = async (item: LibraryItem, format: MediaType | "all", twist?: string) => {
+    const cacheKey = `${item.id}::${format}`
+    if (!twist && typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem(BRIDGES_CACHE_KEY)
+        const parsed = raw ? (JSON.parse(raw) as Record<string, BridgeNode[]>) : {}
+        if (parsed[cacheKey] && parsed[cacheKey].length > 0) {
+          setBridges(parsed[cacheKey])
+          return
+        }
+      } catch {}
+    }
+
     setLoading(true)
     setHoveredId(null)
     try {
@@ -78,17 +110,29 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
         routingMode: "prefer_cloud",
         tweakNote: twist,
       })
-      const nodes: BridgeNode[] = res.matches.slice(0, 4).map((m, idx) => {
+      const topMatches = res.matches.slice(0, 4)
+      const covers = await Promise.all(
+        topMatches.map((m) => enrichCover(m.title, m.mediaType)),
+      )
+      const nodes: BridgeNode[] = topMatches.map((m, idx) => {
         const pos = ORBIT_POSITIONS[idx % ORBIT_POSITIONS.length]
         return {
           ...m,
           id: `br-${item.id}-${idx}-${Date.now()}`,
-          coverUrl: `${IMG_BASE}${COVER_POOL[(idx + item.title.length) % COVER_POOL.length]}.webp`,
+          coverUrl: covers[idx] || DEFAULT_COVER,
           x: pos.x,
           y: pos.y,
         }
       })
       setBridges(nodes)
+      if (!twist && typeof window !== "undefined") {
+        try {
+          const raw = window.localStorage.getItem(BRIDGES_CACHE_KEY)
+          const parsed = raw ? (JSON.parse(raw) as Record<string, BridgeNode[]>) : {}
+          parsed[cacheKey] = nodes
+          window.localStorage.setItem(BRIDGES_CACHE_KEY, JSON.stringify(parsed))
+        } catch {}
+      }
       if (twist) onNotify(`Twisted bridge from "${item.title}"`)
     } finally {
       setLoading(false)
@@ -140,21 +184,27 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
     onNotify(`Re-centered bridge on "${node.title}"`)
   }
 
-  const handleCreateCustomSource = (title: string, mediaType: MediaType) => {
-    setSourceItem({
-      id: `custom-${Date.now()}`,
+  const handleCreateCustomSource = async (title: string, mediaType: MediaType) => {
+    const id = `custom-${Date.now()}`
+    const initial: LibraryItem = {
+      id,
       canonicalId: `custom-${mediaType}-${Date.now()}`,
       title,
       creator: "Custom Seed",
       mediaType,
-      coverUrl: `${IMG_BASE}c2.webp`,
+      coverUrl: DEFAULT_COVER,
       vibeTags: ["atmospheric", "immersive", "emotional-resonance"],
       moodSummary: `Cross-media emotional DNA extracted from ${title}.`,
       curatorNote: "Custom bridge anchor",
       pacing: "measured",
       inferenceSource: "cloud",
       createdAt: Date.now(),
-    })
+    }
+    setSourceItem(initial)
+    const realCover = await enrichCover(title, mediaType)
+    if (realCover !== DEFAULT_COVER) {
+      setSourceItem((prev) => (prev.id === id ? { ...prev, coverUrl: realCover } : prev))
+    }
   }
 
   const formatOptions: Array<{ id: MediaType | "all"; label: string }> = [

@@ -31,8 +31,18 @@ export interface ConsensusCard extends RoomConsensusPick {
   userVoted: boolean
 }
 
-export const CIRCLE_IMG_BASE = "https://kedhar-components.pages.dev/easel-showcase-template/"
-export const CIRCLE_COVER_POOL = ["a1", "b2", "c3", "a4", "b5", "c1", "a6", "b6", "a3", "c5"]
+export const CIRCLE_DEFAULT_COVERS: string[] = [
+  "https://image.tmdb.org/t/p/w500/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg",
+  "https://image.tmdb.org/t/p/w500/k3waqVXSnvCZWfJYNtdamTgTtTA.jpg",
+  "https://image.tmdb.org/t/p/w500/pEzNVQfdzYDzVK0XqxERIw2x2se.jpg",
+  "https://image.tmdb.org/t/p/w500/8BgGbbWiLNhPtkMkN0gGTnbtvBv.jpg",
+  "https://image.tmdb.org/t/p/w500/eCOtqtfvn7mxGl6nfmq4b1exJRc.jpg",
+  "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/dd/50/c7/dd50c790-99ac-d3d0-f688-167c4c4f4c84/634904032463.png/600x600bb.jpg",
+  "https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/99/3b/d1/993bd1fa-13ab-7898-6993-bc4da32be961/00724356364752.rgb.jpg/600x600bb.jpg",
+  "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/9b/dc/4e/9bdc4ea6-89dc-bd60-2252-63ec068eed66/5050580665347.png/600x600bb.jpg",
+  "https://image.tmdb.org/t/p/w500/iiZZdoQBEYBv6id8su7ImL0oCbD.jpg",
+  "https://image.tmdb.org/t/p/w500/RYMX2wcKCBAr24UyPD7xwmjaTn.jpg",
+]
 
 export const SEED_CIRCLES: SocialCircle[] = [
   {

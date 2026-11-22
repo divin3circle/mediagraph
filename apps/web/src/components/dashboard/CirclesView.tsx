@@ -14,8 +14,7 @@ import {
 } from "@/lib/circlesStore"
 import { upsertLibraryItem, upsertPlaylist, type VaultPlaylist } from "@/lib/vaultStore"
 import {
-  CIRCLE_COVER_POOL,
-  CIRCLE_IMG_BASE,
+  CIRCLE_DEFAULT_COVERS,
   ROOM_META,
   SEED_CIRCLES,
   type ConsensusCard,
@@ -32,6 +31,26 @@ import ConsensusSpotlightCard from "./circles/ConsensusSpotlightCard"
 
 export interface CirclesViewProps {
   onNotify: (msg: string) => void
+}
+
+const CIRCLES_CONSENSUS_CACHE_KEY = "mediagraph_circles_consensus_v1"
+
+async function enrichCirclePickCover(
+  title: string,
+  mediaType: string,
+  fallback: string,
+): Promise<string> {
+  try {
+    const res = await fetch(
+      `/api/enrich?title=${encodeURIComponent(title)}&mediaType=${encodeURIComponent(mediaType)}`,
+      { signal: AbortSignal.timeout(3500) },
+    )
+    if (res.ok) {
+      const data = (await res.json()) as { coverUrl?: string }
+      if (data.coverUrl) return data.coverUrl
+    }
+  } catch {}
+  return fallback
 }
 
 export default function CirclesView({ onNotify }: CirclesViewProps) {
@@ -72,6 +91,20 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
       setPicks([])
       return
     }
+
+    const cacheKey = `${circle.id}::${present.map((m) => m.uid).sort().join(",")}`
+    if (!customGoal && typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem(CIRCLES_CONSENSUS_CACHE_KEY)
+        const parsed = raw ? (JSON.parse(raw) as Record<string, ConsensusCard[]>) : {}
+        if (parsed[cacheKey] && parsed[cacheKey].length > 0) {
+          setPicks(parsed[cacheKey])
+          setFocusedPickIdx(0)
+          return
+        }
+      } catch {}
+    }
+
     setLoading(true)
     setSavedListDone(false)
     setFocusedPickIdx(0)
@@ -81,16 +114,31 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
         present,
         customGoal,
       )
+      const covers = await Promise.all(
+        consensusPicks.map((pick, idx) =>
+          enrichCirclePickCover(
+            pick.title,
+            pick.mediaType,
+            CIRCLE_DEFAULT_COVERS[(idx + circle.name.length) % CIRCLE_DEFAULT_COVERS.length],
+          ),
+        ),
+      )
       const built: ConsensusCard[] = consensusPicks.map((pick, idx) => ({
         ...pick,
         id: `${circle.id}-pick-${idx}-${Date.now()}`,
-        coverUrl: `${CIRCLE_IMG_BASE}${
-          CIRCLE_COVER_POOL[(idx + circle.name.length) % CIRCLE_COVER_POOL.length]
-        }.webp`,
+        coverUrl: covers[idx],
         votes: Math.max(1, present.length - idx),
         userVoted: idx === 0,
       }))
       setPicks(built)
+      if (!customGoal && typeof window !== "undefined") {
+        try {
+          const raw = window.localStorage.getItem(CIRCLES_CONSENSUS_CACHE_KEY)
+          const parsed = raw ? (JSON.parse(raw) as Record<string, ConsensusCard[]>) : {}
+          parsed[cacheKey] = built
+          window.localStorage.setItem(CIRCLES_CONSENSUS_CACHE_KEY, JSON.stringify(parsed))
+        } catch {}
+      }
       if (customGoal) onNotify(`Updated consensus for "${circle.name}"`)
     } finally {
       setLoading(false)
@@ -104,10 +152,13 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
 
   const wallItems = useMemo<DriftWallItem[]>(
     () =>
-      CIRCLE_COVER_POOL.map((key, idx) => ({
-        image: `${CIRCLE_IMG_BASE}${key}.webp`,
-        title: picks[idx % Math.max(1, picks.length)]?.title || activeCircle?.name || "Media Graph",
-      })),
+      CIRCLE_DEFAULT_COVERS.map((fallbackCover, idx) => {
+        const pick = picks[idx % Math.max(1, picks.length)]
+        return {
+          image: pick?.coverUrl || fallbackCover,
+          title: pick?.title || activeCircle?.name || "Media Graph",
+        }
+      }),
     [picks, activeCircle?.name],
   )
 
