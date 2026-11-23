@@ -381,7 +381,7 @@ export default function VaultView({ onNotify }: VaultViewProps) {
       {/* ================================================================= */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-1">
         {/* Collection Tabs: All Saved, Watchlist, Reading List, Playlists */}
-        <div className="flex items-center gap-1.5 overflow-x-auto">
+        <div className="flex items-center gap-1.5 overflow-x-auto touch-pan-x max-w-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {(
             [
               { id: "all", label: "All Saved" },

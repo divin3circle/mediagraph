@@ -69,7 +69,7 @@ const DASHBOARD_NOTCH_ITEMS: NotchItemData[] = [
 
 function ForYouBentoSkeleton() {
   return (
-    <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3.5 min-h-[540px] animate-pulse">
+    <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3.5 min-h-[540px] md:min-h-[680px] animate-pulse">
       {/* Left Column Skeleton */}
       <div className="lg:col-span-6 xl:col-span-5 flex flex-col gap-3.5 order-2 lg:order-1">
         <div className="grid grid-cols-12 gap-3 min-h-[170px] sm:min-h-[190px]">
@@ -126,7 +126,7 @@ function ForYouBentoSkeleton() {
       </div>
 
       {/* Right Column Poster Skeleton */}
-      <div className="lg:col-span-6 xl:col-span-7 order-1 lg:order-2 rounded-[28px] bg-card border border-border min-h-[380px] lg:min-h-[540px] p-5 flex flex-col justify-between">
+      <div className="lg:col-span-6 xl:col-span-7 order-1 lg:order-2 rounded-[28px] bg-card border border-border min-h-[460px] md:min-h-[680px] lg:min-h-full p-5 flex flex-col justify-between">
         <div className="flex items-center justify-between">
           <div className="h-8 w-28 rounded-full bg-secondary" />
           <div className="flex gap-2">
@@ -517,8 +517,8 @@ export default function MediaGraphDashboard() {
         ) : (
           <>
             {/* Top Filter & Navigation Sub-Bar */}
-        <div className="flex flex-wrap items-center mt-24 justify-between gap-3 mb-3 px-1">
-          <div className="flex items-center gap-1.5 overflow-x-auto">
+        <div className="flex flex-wrap items-center mt-2 md:mt-24 justify-between gap-3 mb-3 px-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto touch-pan-x max-w-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {(
               [
                 { id: "all", label: "All For You" },
@@ -534,7 +534,7 @@ export default function MediaGraphDashboard() {
                   setFormatFilter(tab.id)
                   setCurrentIndex(0)
                 }}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                className={`shrink-0 whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                   formatFilter === tab.id
                     ? "bg-foreground text-background"
                     : "bg-foreground/6 text-muted-foreground hover:text-foreground"
@@ -627,7 +627,7 @@ export default function MediaGraphDashboard() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
             transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3.5 min-h-[540px]"
+            className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3.5 min-h-[540px] md:min-h-[680px]"
           >
             {/* ------------------------------------------------------------- */}
             {/* LEFT COLUMN: BENTO DETAILS STACK (Choreographed Blur + Rise)  */}
@@ -858,7 +858,7 @@ export default function MediaGraphDashboard() {
               initial={{ opacity: 0, scale: 0.97, filter: "blur(8px)" }}
               animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
               transition={{ duration: 0.65, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-              className="lg:col-span-6 xl:col-span-7 relative rounded-[28px] overflow-hidden min-h-[380px] lg:min-h-full bg-zinc-900 group shadow-md order-1 lg:order-2"
+              className="lg:col-span-6 xl:col-span-7 relative rounded-[28px] overflow-hidden min-h-[460px] md:min-h-[680px] lg:min-h-full bg-zinc-900 group shadow-md order-1 lg:order-2"
             >
               <img
                 src={activeItem.heroImage}

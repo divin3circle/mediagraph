@@ -251,7 +251,7 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
           </button>
         </div>
 
-        <div className="flex items-center gap-1 rounded-full bg-card/90 backdrop-blur-md p-1 border border-border overflow-x-auto touch-pan-x max-w-full">
+        <div className="flex items-center gap-1 rounded-full bg-card/90 backdrop-blur-md p-1 border border-border overflow-x-auto touch-pan-x max-w-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {formatOptions.map((opt) => (
             <button
               key={opt.id}

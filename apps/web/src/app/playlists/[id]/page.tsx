@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useEffect, useState } from "react"
+import React, { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
 import {
@@ -21,45 +21,14 @@ import { NotchNav, type NotchItemData } from "@/components/ui/adaptive-notch-nav
 import RequireAuth from "@/components/auth/RequireAuth"
 import GradualBlur from "@/components/ui/GradualBlur"
 import SwipeRow from "@/components/ui/SwipeRow"
-import type { VaultPlaylist } from "@/components/dashboard/VaultView"
-
-const IMG_BASE = "https://kedhar-components.pages.dev/easel-showcase-template/"
-const FALLBACK_PLAYLISTS: VaultPlaylist[] = [
-  {
-    id: "pl-dune-ambient",
-    name: "Reading Dune — Desert Ambient",
-    description: "Weightless pedal steel, modular synth drones, and slow-burn atmospheric scores for Arrakis.",
-    vibeTag: "desert-mysticism",
-    tracks: [
-      { id: "tr-1", title: "An Ending (Ascent)", artist: "Brian Eno", duration: "4:24", coverUrl: IMG_BASE + "a6.webp" },
-      { id: "tr-2", title: "Time", artist: "Hans Zimmer", duration: "4:35", coverUrl: IMG_BASE + "a1.webp" },
-      { id: "tr-3", title: "Substrata", artist: "Biosphere", duration: "5:12", coverUrl: IMG_BASE + "b5.webp" },
-      { id: "tr-4", title: "andata", artist: "Ryuichi Sakamoto", duration: "4:16", coverUrl: IMG_BASE + "b1.webp" },
-    ],
-  },
-  {
-    id: "pl-rainy-tokyo",
-    name: "Rainy Tokyo Late Night",
-    description: "Nocturnal piano trios and intimate art-rock paired with Haruki Murakami & Celine Song.",
-    vibeTag: "quiet-longing",
-    tracks: [
-      { id: "tr-5", title: "Weird Fishes / Arpeggi", artist: "Radiohead", duration: "5:18", coverUrl: IMG_BASE + "b6.webp" },
-      { id: "tr-6", title: "Waltz for Debby", artist: "Bill Evans Trio", duration: "6:54", coverUrl: IMG_BASE + "a3.webp" },
-      { id: "tr-7", title: "On the Nature of Daylight", artist: "Max Richter", duration: "6:11", coverUrl: IMG_BASE + "a4.webp" },
-    ],
-  },
-  {
-    id: "pl-neon-noir",
-    name: "Neon Noir & Late Coding",
-    description: "Rain-soaked analog synth brass and nocturnal UK garage for Cyberpunk & Blade Runner vibes.",
-    vibeTag: "neon-noir",
-    tracks: [
-      { id: "tr-8", title: "Blade Runner Blues", artist: "Vangelis", duration: "8:53", coverUrl: IMG_BASE + "b4.webp" },
-      { id: "tr-9", title: "Archangel", artist: "Burial", duration: "3:58", coverUrl: IMG_BASE + "a2.webp" },
-      { id: "tr-10", title: "Xtal", artist: "Aphex Twin", duration: "4:54", coverUrl: IMG_BASE + "c4.webp" },
-    ],
-  },
-]
+import { useAuth } from "@/hooks/useAuth"
+import {
+  SEED_PLAYLISTS,
+  subscribePlaylists,
+  upsertPlaylist,
+  type PlaylistTrack,
+  type VaultPlaylist,
+} from "@/lib/vaultStore"
 
 const NAV_ITEMS: NotchItemData[] = [
   { id: "foryou", label: "For You", icon: Sparkles },
@@ -71,10 +40,12 @@ const NAV_ITEMS: NotchItemData[] = [
 
 export default function PlaylistDetailPage() {
   const params = useParams<{ id: string }>()
+  const { user } = useAuth()
   const [dark, setDark] = useState(true)
-  const [playlist, setPlaylist] = useState<VaultPlaylist>(FALLBACK_PLAYLISTS[0])
+  const [playlist, setPlaylist] = useState<VaultPlaylist>(SEED_PLAYLISTS[0])
   const [playingTrackId, setPlayingTrackId] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -82,12 +53,61 @@ export default function PlaylistDetailPage() {
     const isDark = savedTheme ? savedTheme === "dark" : true
     setDark(isDark)
     document.documentElement.classList.toggle("dark", isDark)
+  }, [])
 
-    const savedPl = window.localStorage.getItem("mediagraph_playlists_v1")
-    const list: VaultPlaylist[] = savedPl ? JSON.parse(savedPl) : FALLBACK_PLAYLISTS
-    const found = list.find((p) => p.id === params.id) || FALLBACK_PLAYLISTS[0]
-    setPlaylist(found)
-  }, [params.id])
+  useEffect(() => {
+    const unsub = subscribePlaylists(user?.uid, (list) => {
+      const found = list.find((p) => p.id === params.id) || list[0] || SEED_PLAYLISTS[0]
+      setPlaylist(found)
+    })
+    return () => {
+      unsub()
+      if (audioRef.current) {
+        audioRef.current.pause()
+        audioRef.current = null
+      }
+    }
+  }, [user?.uid, params.id])
+
+  const handleTogglePlayTrack = async (track: PlaylistTrack) => {
+    if (playingTrackId === track.id) {
+      audioRef.current?.pause()
+      setPlayingTrackId(null)
+      return
+    }
+
+    let previewUrl = track.previewUrl
+    if (!previewUrl) {
+      try {
+        const res = await fetch(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(`${track.title} ${track.artist}`)}&media=music&entity=song&limit=1`,
+        )
+        if (res.ok) {
+          const data = (await res.json()) as {
+            results?: Array<{ previewUrl?: string }>
+          }
+          previewUrl = data.results?.[0]?.previewUrl
+        }
+      } catch {}
+    }
+
+    if (audioRef.current) {
+      audioRef.current.pause()
+      audioRef.current = null
+    }
+
+    if (previewUrl) {
+      const audio = new Audio(previewUrl)
+      audio.onended = () => setPlayingTrackId(null)
+      audioRef.current = audio
+      void audio.play().catch(() => {})
+      setPlayingTrackId(track.id)
+      notify(`▶ Playing preview: "${track.title}"`)
+    } else {
+      setPlayingTrackId(track.id)
+      notify(`▶ Playing "${track.title}"`)
+    }
+  }
 
   const toggleTheme = () => {
     setDark((prev) => {
@@ -109,14 +129,11 @@ export default function PlaylistDetailPage() {
     const nextTracks = playlist.tracks.filter((t) => t.id !== trackId)
     const updated = { ...playlist, tracks: nextTracks }
     setPlaylist(updated)
-    if (typeof window !== "undefined") {
-      const savedPl = window.localStorage.getItem("mediagraph_playlists_v1")
-      const list: VaultPlaylist[] = savedPl ? JSON.parse(savedPl) : FALLBACK_PLAYLISTS
-      window.localStorage.setItem(
-        "mediagraph_playlists_v1",
-        JSON.stringify(list.map((p) => (p.id === updated.id ? updated : p))),
-      )
+    if (playingTrackId === trackId) {
+      audioRef.current?.pause()
+      setPlayingTrackId(null)
     }
+    void upsertPlaylist(user?.uid, updated)
     notify("Removed track from playlist")
   }
 
@@ -177,7 +194,7 @@ export default function PlaylistDetailPage() {
         {/* Hero Banner with GradualBlur */}
         <div className="relative h-72 sm:h-96 md:h-[480px] shrink-0 rounded-[28px] overflow-hidden bg-zinc-900 shadow-md">
           <img
-            src={playlist.tracks[0]?.coverUrl || IMG_BASE + "a6.webp"}
+            src={playlist.tracks[0]?.coverUrl || SEED_PLAYLISTS[0].tracks[0].coverUrl}
             alt={playlist.name}
             className="absolute inset-0 w-full h-full object-cover"
           />
@@ -247,9 +264,7 @@ export default function PlaylistDetailPage() {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation()
-                        const next = isPlaying ? null : tr.id
-                        setPlayingTrackId(next)
-                        if (next) notify(`▶ Playing "${tr.title}"`)
+                        void handleTogglePlayTrack(tr)
                       }}
                       className="size-8 rounded-full bg-foreground text-background flex items-center justify-center cursor-pointer"
                     >
