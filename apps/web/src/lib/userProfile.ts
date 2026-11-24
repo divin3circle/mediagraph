@@ -9,7 +9,7 @@ export interface UserProfile {
   displayName: string
   photoURL?: string | null
   onboardingCompleted: boolean
-  plan: "explorer" | "pro"
+  plan: "explorer" | "pro" | "group"
   connectedPlatforms: string[]
   preferredFormats: MediaType[]
   defaultRoutingMode: HybridRoutingMode

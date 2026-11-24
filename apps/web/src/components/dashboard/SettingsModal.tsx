@@ -12,7 +12,7 @@ export interface SettingsModalProps {
   onClose: () => void
   displayName?: string
   email?: string | null
-  plan?: "explorer" | "pro"
+  plan?: "explorer" | "pro" | "group"
   onSaveDisplayName?: (name: string) => Promise<void> | void
   config: AppConfig
   onUpdateConfig: (patch: Partial<AppConfig>) => void
@@ -131,7 +131,7 @@ export default function SettingsModal({
               <div>
                 <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                   <Sparkles className="size-3.5 text-[#10b981]" />
-                  <span>{plan === "pro" ? "Media Graph Pro" : "Explorer Plan"}</span>
+                  <span>{plan === "group" ? "Circle Group (5 Accounts)" : plan === "pro" ? "Media Graph Pro" : "Explorer Plan"}</span>
                 </div>
                 <div className="text-[11px] text-muted-foreground">
                   {plan === "pro"

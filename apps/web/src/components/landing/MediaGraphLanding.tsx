@@ -1329,16 +1329,16 @@ export default function MediaGraphLanding({
                 <small>Social Club</small>
                 <span className="ea-pop-pill">Popular</span>
                 <b>
-                  <sup>$</sup>6<small>/mo</small>
+                  <sup>$</sup>1.49<small>/mo</small>
                 </b>
                 <em>Unlimited Watch Night &amp; Book Club rooms</em>
               </div>
               <div className="ea-plan ea-p3">
-                <small>Curator Pro</small>
+                <small>Group Pro</small>
                 <b>
-                  <sup>$</sup>12<small>/mo</small>
+                  <sup>$</sup>4.49<small>/mo</small>
                 </b>
-                <em>Public taste graph domain &amp; deep analytics</em>
+                <em>Group taste graph domain &amp; 5 Members</em>
               </div>
             </div>
           </div>
@@ -1391,7 +1391,7 @@ export default function MediaGraphLanding({
         <section className="ea-sec ea-duo" aria-label="Get Started">
           <div className="ea-wrap ea-duo-grid">
             <article className="ea-meet" data-rv>
-              <img src="/club.png" alt="Personal Taste Vault" width={590} height={650} />
+              <img src="/gateway/slide-1.jpg" alt="Personal Taste Vault" width={590} height={650} />
               <div>
                 <Svg d={ICON.spark} size={14} />
                 <h3 className="ea-h3">
