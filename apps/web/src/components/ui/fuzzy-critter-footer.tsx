@@ -55,7 +55,7 @@ export type FuzzyCritterFooterProps = {
 }
 
 const CSS =
-  ".fcf-root{position:relative;overflow:hidden;width:100%;box-sizing:border-box;padding:72px clamp(20px,5vw,64px) 0;border-top:1px solid var(--color-border);background:var(--color-background);color:var(--color-foreground);font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased}" +
+  ".fcf-root{position:relative;overflow:hidden;width:100%;box-sizing:border-box;padding:72px clamp(20px,5vw,64px) 0;border-top:1px solid var(--color-border);background:var(--color-background);color:var(--color-foreground);font-family:var(--font-outfit),var(--font-sans),'Outfit',ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}" +
   ".fcf-root *,.fcf-root *::before,.fcf-root *::after{box-sizing:border-box}" +
   ".fcf-top{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,2fr);gap:48px}" +
   ".fcf-name{margin:0;font-size:22px;line-height:1.2;font-weight:500;letter-spacing:-.02em}" +
@@ -432,7 +432,7 @@ export default function FuzzyCritterFooter({
   volume = 0.4,
   curve = true,
   idleHops = true,
-  dropLabel = "Drop them again",
+  dropLabel = "",
   onDrop,
   onCritterClick,
   className,
@@ -994,9 +994,6 @@ export default function FuzzyCritterFooter({
           {legal.map((l) => (
             <a key={l.label} className="fcf-link" href={l.href}>{l.label}</a>
           ))}
-          {dropLabel ? (
-            <button type="button" className="fcf-again" onClick={() => dropRef.current()}>{dropLabel}</button>
-          ) : null}
         </span>
       </div>
       <div ref={wordRef} className="fcf-word" aria-label={wordmark} role="img">
