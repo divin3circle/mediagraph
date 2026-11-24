@@ -1391,7 +1391,7 @@ export default function MediaGraphLanding({
         <section className="ea-sec ea-duo" aria-label="Get Started">
           <div className="ea-wrap ea-duo-grid">
             <article className="ea-meet" data-rv>
-              <img src="/vault.png" alt="Personal Taste Vault" width={590} height={650} />
+              <img src="/club.png" alt="Personal Taste Vault" width={590} height={650} />
               <div>
                 <Svg d={ICON.spark} size={14} />
                 <h3 className="ea-h3">
@@ -1407,11 +1407,10 @@ export default function MediaGraphLanding({
                 </a>
               </div>
             </article>
-            <article className="ea-arch" data-rv>
-              <img src="/social.jpg" alt="Social Circles & Consensus" width={575} height={650} />
+            <article className="ea-meet" data-rv>
+              <img src="/social.jpg" alt="Social Circles & Consensus" className="w-full" width={590} height={650} />
               <div>
-
-                <h3 className="ea-h3">
+                <h3 className="ea-h3 text-white">
                   Social Circles
                   <br />
                   &amp; Consensus
