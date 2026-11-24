@@ -14,6 +14,7 @@ import { NotchNav, type NotchItemData } from "@/components/ui/adaptive-notch-nav
 import { PlatformLogo } from "@/components/onboarding/PlatformLogos"
 import { STATIC_LANDING_MEDIA, type LandingMediaBundle } from "@/lib/landingMedia"
 import { EASEL_CSS } from "./easelFontCss"
+import FuzzyCritterFooter from "@/components/ui/fuzzy-critter-footer"
 
 // #region motion
 export const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
@@ -1390,7 +1391,7 @@ export default function MediaGraphLanding({
         <section className="ea-sec ea-duo" aria-label="Get Started">
           <div className="ea-wrap ea-duo-grid">
             <article className="ea-meet" data-rv>
-              <img src={pic("meet")} alt="Personal Taste Vault" width={590} height={650} />
+              <img src="/vault.png" alt="Personal Taste Vault" width={590} height={650} />
               <div>
                 <Svg d={ICON.spark} size={14} />
                 <h3 className="ea-h3">
@@ -1407,9 +1408,9 @@ export default function MediaGraphLanding({
               </div>
             </article>
             <article className="ea-arch" data-rv>
-              <img src={pic("archive")} alt="Social Circles & Consensus" width={575} height={650} />
+              <img src="/social.jpg" alt="Social Circles & Consensus" width={575} height={650} />
               <div>
-                <Svg d={ICON.grid} size={14} />
+
                 <h3 className="ea-h3">
                   Social Circles
                   <br />
@@ -1426,73 +1427,48 @@ export default function MediaGraphLanding({
           </div>
         </section>
 
-        {/* ---------- footer ---------- */}
-        <footer className="ea-foot">
-          <div className="ea-wrap ea-foot-grid">
-            <div>
-              <h2 className="ea-h4">
-                <img src="/logo.png" alt="" width={24} height={24} style={{ borderRadius: 6 }} />
-                Media Graph
-              </h2>
-              <p className="ea-small">
-                Private taste mapping and social discovery across movies, books, and music.
-              </p>
-              <a className="ea-mail" href="mailto:hello@mediagraph.app">
-                hello@mediagraph.app
-              </a>
-              <div className="ea-socials">
-                {[ICON.spark, ICON.globe, ICON.grid, ICON.eye].map((d, i) => (
-                  <a
-                    key={i}
-                    href="#top"
-                    aria-label={["Explore", "Web", "Graph", "Vision"][i]}
-                  >
-                    <Svg d={d} size={12} />
-                  </a>
-                ))}
-              </div>
-            </div>
-            <ul>
-              <li>
-                <a href="/signin">Sign In</a>
-              </li>
-              <li>
-                <a href="/signup">Create Account</a>
-              </li>
-              <li>
-                <i className="ea-dot" /> <a href="#story">Reading Soundtracks</a> <span className="ea-new">New</span>
-              </li>
-              <li>
-                <a href="#pricing">Pricing</a>
-              </li>
-              <li>
-                <a href="#process">How It Works</a>
-              </li>
-              <li>
-                <a href="#archive">Taste Bridges</a>
-              </li>
-            </ul>
-            <ul>
-              <li>Chrome Extension</li>
-              <li>
-                <i className="ea-dot" /> Offline Vault
-              </li>
-              <li>
-                iOS &amp; Android <span className="ea-soon">Soon</span>
-              </li>
-            </ul>
-            <ul>
-              <li>Privacy &amp; Policy</li>
-              <li>
-                <a href="mailto:hello@mediagraph.app">Contact Us</a>
-              </li>
-              <li>
-                API <span className="ea-soon">Soon</span>
-              </li>
-            </ul>
-            <p className="ea-copy">© 2026 Media Graph. All rights reserved.</p>
-          </div>
-        </footer>
+        {/* ---------- fuzzy critter footer ---------- */}
+        <FuzzyCritterFooter
+          wordmark="Media Graph"
+          name="Media Graph"
+          tagline="Private taste mapping and social discovery across movies, books, and music."
+          columns={[
+            {
+              title: "Explore",
+              links: [
+                { label: "Sign In", href: "/signin" },
+                { label: "Create Account", href: "/signup" },
+                { label: "Reading Soundtracks", href: "#story" },
+                { label: "Plans & Pricing", href: "/pricing" },
+                { label: "How It Works", href: "#process" },
+                { label: "Taste Bridges", href: "#archive" },
+              ],
+            },
+            {
+              title: "Platform",
+              links: [
+                { label: "Personal Vault", href: "/signin" },
+                { label: "Cinema Audio Engine", href: "#story" },
+                { label: "Social Circles", href: "/signin" },
+                { label: "Chrome Extension (Soon)", href: "#" },
+              ],
+            },
+            {
+              title: "Connect",
+              links: [
+                { label: "Contact Us", href: "mailto:hello@mediagraph.app" },
+                { label: "Privacy Policy", href: "#" },
+                { label: "Terms of Service", href: "#" },
+              ],
+            },
+          ]}
+          legal={[
+            { label: "Privacy", href: "#" },
+            { label: "Terms", href: "#" },
+            { label: "Contact", href: "mailto:hello@mediagraph.app" },
+          ]}
+          copyright="© 2026 Media Graph. All rights reserved."
+        />
       </div>
     </NotchNav>
   )

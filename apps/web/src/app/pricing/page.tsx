@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { updateUserProfile } from "@/lib/userProfile"
 import FlipCard from "@/components/ui/FlipCard"
 import GradualBlur from "@/components/ui/GradualBlur"
+import FuzzyCritterFooter from "@/components/ui/fuzzy-critter-footer"
 
 const PLANS: Array<{
   id: "explorer" | "pro"
@@ -27,7 +28,7 @@ const PLANS: Array<{
     price: "$0",
     period: "forever",
     badge: "Free Tier",
-    image: "https://kedhar-components.pages.dev/easel-showcase-template/meet.webp",
+    image: "/gateway/slide-1.jpg",
     description: "Core taste mapping across Movies, Books, and Music.",
     features: [
       "On-device quick taste capture & tagging",
@@ -43,7 +44,7 @@ const PLANS: Array<{
     price: "$9",
     period: "/ month",
     badge: "Popular",
-    image: "https://kedhar-components.pages.dev/easel-showcase-template/muse.webp",
+    image: "/gateway/slide-2.webp",
     description: "Unlimited deep narrative synthesis, adaptive soundtracks, and group rooms.",
     features: [
       "Deep Arc chapter-by-chapter book & film soundtracks",
@@ -89,11 +90,11 @@ export default function PricingPage() {
 
   return (
     <main
-      className={`min-h-dvh w-full bg-background text-foreground px-4 py-8 sm:py-10 flex flex-col ${
+      className={`min-h-dvh w-full bg-background text-foreground flex flex-col justify-between ${
         isDark ? "dark" : ""
       }`}
     >
-      <div className="mx-auto w-full max-w-4xl flex-1 flex flex-col">
+      <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:py-10 flex-1 flex flex-col">
         <div className="flex items-center justify-between">
           <Link
             href="/dashboard"
@@ -245,6 +246,44 @@ export default function PricingPage() {
           </div>
         </div>
       </div>
+
+      <FuzzyCritterFooter
+        wordmark="Media Graph"
+        name="Media Graph"
+        tagline="One taste graph, built for deep discovery across movies, books, and music."
+        columns={[
+          {
+            title: "Plans & Pricing",
+            links: [
+              { label: "Explorer (Free)", href: "/pricing" },
+              { label: "Media Graph Pro", href: "/pricing" },
+              { label: "Dashboard", href: "/dashboard" },
+            ],
+          },
+          {
+            title: "Taste Features",
+            links: [
+              { label: "Deep Arc Soundtracks", href: "/dashboard" },
+              { label: "Social Circles Consensus", href: "/dashboard" },
+              { label: "Cross-Medium Vibe Bridges", href: "/dashboard" },
+            ],
+          },
+          {
+            title: "Account",
+            links: [
+              { label: "Sign In", href: "/signin" },
+              { label: "Create Account", href: "/signup" },
+              { label: "Contact Us", href: "mailto:hello@mediagraph.app" },
+            ],
+          },
+        ]}
+        legal={[
+          { label: "Privacy", href: "#" },
+          { label: "Terms", href: "#" },
+          { label: "Contact", href: "mailto:hello@mediagraph.app" },
+        ]}
+        copyright="© 2026 Media Graph. All rights reserved."
+      />
     </main>
   )
 }
