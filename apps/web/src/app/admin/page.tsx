@@ -26,6 +26,14 @@ import EmptyState from "@/components/ui/EmptyState"
 
 const ADMIN_EMAIL = (process.env.NEXT_PUBLIC_ADMIN_EMAIL ?? "").toLowerCase()
 
+function errorReason(err: unknown): string {
+  const msg = err instanceof Error ? err.message : ""
+  if (msg.toLowerCase().includes("permission")) {
+    return "Permission denied - sign in with the admin account"
+  }
+  return msg || "Unknown error"
+}
+
 export interface WaitlistEntry {
   email: string
   displayName: string
@@ -60,7 +68,7 @@ export default function AdminPage() {
           return { email: d.id, ...data }
         }),
       )
-    } catch {
+    } catch (err) {
       setEntries([])
     }
   }, [])
@@ -85,8 +93,8 @@ export default function AdminPage() {
       await updateDoc(doc(db, "waitlist", email.toLowerCase()), { admittedAt: Date.now() })
       showToast({ title: `Admitted ${email}` })
       await load()
-    } catch {
-      showToast({ title: "Could not admit - try again", variant: "destructive" })
+    } catch (err) {
+      showToast({ title: `Could not admit: ${errorReason(err)}`, variant: "destructive" })
     } finally {
       setBusy(null)
     }
@@ -128,8 +136,8 @@ export default function AdminPage() {
       })
       setEmailDraft("")
       await load()
-    } catch {
-      showToast({ title: "Could not add emails - try again", variant: "destructive" })
+    } catch (err) {
+      showToast({ title: `Could not add emails: ${errorReason(err)}`, variant: "destructive" })
     } finally {
       setBusy(null)
     }
@@ -145,8 +153,8 @@ export default function AdminPage() {
       })
       showToast({ title: `Removed ${email} from the allowlist` })
       await load()
-    } catch {
-      showToast({ title: "Could not remove - try again", variant: "destructive" })
+    } catch (err) {
+      showToast({ title: `Could not remove: ${errorReason(err)}`, variant: "destructive" })
     } finally {
       setBusy(null)
     }
@@ -162,8 +170,8 @@ export default function AdminPage() {
         title: open ? "Signups are now open to everyone" : "Signups are invite-only again",
       })
       await load()
-    } catch {
-      showToast({ title: "Could not change access mode", variant: "destructive" })
+    } catch (err) {
+      showToast({ title: `Could not change access mode: ${errorReason(err)}`, variant: "destructive" })
     } finally {
       setBusy(null)
     }
