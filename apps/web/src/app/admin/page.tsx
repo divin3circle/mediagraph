@@ -9,6 +9,7 @@ import {
   Clock,
   DoorOpen,
   Lock,
+  MailPlus,
   ShieldCheck,
   Trash2,
   UserPlus,
@@ -39,6 +40,7 @@ export default function AdminPage() {
   const [config, setConfig] = useState<AccessConfig | null>(null)
   const [entries, setEntries] = useState<WaitlistEntry[]>([])
   const [busy, setBusy] = useState<string | null>(null)
+  const [emailDraft, setEmailDraft] = useState("")
 
   const isAdmin = useMemo(() => {
     const email = (user?.email ?? "").toLowerCase()
@@ -85,6 +87,49 @@ export default function AdminPage() {
       await load()
     } catch {
       showToast({ title: "Could not admit - try again", variant: "destructive" })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const addEmails = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const { db } = getFirebaseServices()
+    if (!db || !config) return
+
+    const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    const incoming = Array.from(
+      new Set(
+        emailDraft
+          .split(/[\s,;]+/)
+          .map((s) => s.trim().toLowerCase())
+          .filter((s) => valid.test(s)),
+      ),
+    )
+    if (incoming.length === 0) {
+      showToast({ title: "Enter at least one valid email", variant: "destructive" })
+      return
+    }
+
+    const fresh = incoming.filter((email) => !config.allowedEmails.includes(email))
+    if (fresh.length === 0) {
+      showToast({ title: "Those emails are already on the allowlist" })
+      setEmailDraft("")
+      return
+    }
+
+    setBusy("addEmails")
+    try {
+      await updateDoc(doc(db, "config", "access"), {
+        allowedEmails: arrayUnion(...fresh),
+      })
+      showToast({
+        title: `Added ${fresh.length} ${fresh.length === 1 ? "email" : "emails"} to the allowlist`,
+      })
+      setEmailDraft("")
+      await load()
+    } catch {
+      showToast({ title: "Could not add emails - try again", variant: "destructive" })
     } finally {
       setBusy(null)
     }
@@ -289,6 +334,27 @@ export default function AdminPage() {
           <ShieldCheck className="size-3.5 text-muted-foreground" />
           Allowlist
         </h2>
+        <form
+          onSubmit={(e) => void addEmails(e)}
+          className="flex items-center gap-2 rounded-2xl border border-border bg-card px-3 py-2 mb-3"
+        >
+          <MailPlus className="size-4 text-muted-foreground shrink-0" />
+          <input
+            type="text"
+            value={emailDraft}
+            onChange={(e) => setEmailDraft(e.target.value)}
+            placeholder="Add emails - comma or space separated"
+            className="flex-1 min-w-0 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={busy !== null || !emailDraft.trim()}
+            className="shrink-0 h-8 px-3 rounded-full bg-foreground text-background text-[11px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+          >
+            {busy === "addEmails" ? <Ribbon size={11} /> : <UserPlus className="size-3" />}
+            Add
+          </button>
+        </form>
         {config.allowedEmails.length === 0 ? (
           <div className="rounded-[22px] border border-border bg-card">
             <EmptyState
