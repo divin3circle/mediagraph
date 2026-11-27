@@ -8,6 +8,7 @@ import {
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as {
+      texts?: string[]
       text?: string
       title?: string
       creator?: string
@@ -15,6 +16,24 @@ export async function POST(request: Request) {
       vibeTags?: string[]
       moodSummary?: string
       pacing?: string
+    }
+
+    if (Array.isArray(body.texts)) {
+      const texts = body.texts
+        .map((t) => (typeof t === "string" ? t.trim() : ""))
+        .filter((t) => t.length > 0)
+      if (texts.length === 0) {
+        return NextResponse.json(
+          { error: "Provide at least one text to embed." },
+          { status: 400 },
+        )
+      }
+      const results = await Promise.all(texts.map((t) => generateGeminiEmbedding(t)))
+      return NextResponse.json({
+        embeddings: results.map((r) => r.embedding),
+        dimensions: results[0]?.embedding.length ?? 0,
+        provider: results.some((r) => r.provider === "gemini") ? "gemini" : "local-fallback",
+      })
     }
 
     const inputText =

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import type { MediaType } from "@media-graph/shared"
 
-export type CatalogSearchCategory = "all" | "movie" | "tv" | "music" | "artist" | "book"
+export type CatalogSearchCategory = "all" | "movie" | "tv" | "music" | "artist" | "book" | "track"
 
 export interface CatalogSearchItem {
   id: string
@@ -14,6 +14,8 @@ export interface CatalogSearchItem {
   overview?: string
   year?: string
   spawnedFrom?: string
+  previewUrl?: string
+  durationMs?: number
 }
 
 async function fetchTmdb(
@@ -224,6 +226,50 @@ async function fetchItunes(
   }
 }
 
+async function fetchItunesTracks(
+  q: string,
+  limit: number,
+  page = 1,
+): Promise<CatalogSearchItem[]> {
+  if (!q) return []
+  const offset = Math.max(0, (page - 1) * limit)
+
+  try {
+    const res = await fetch(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=${limit}&offset=${offset}`,
+      { next: { revalidate: 3600 } },
+    )
+    if (!res.ok) return []
+    const data = (await res.json()) as {
+      results?: Array<{
+        trackId?: number
+        trackName?: string
+        artistName?: string
+        artworkUrl100?: string
+        trackTimeMillis?: number
+        previewUrl?: string
+      }>
+    }
+
+    return (data.results ?? [])
+      .filter((r) => Boolean(r.trackId && r.artworkUrl100))
+      .slice(0, limit)
+      .map((r) => ({
+        id: `itunes-track:${r.trackId}`,
+        canonicalId: `itunes-track:${r.trackId}`,
+        title: r.trackName || "Track",
+        subtitle: r.artistName || "Artist",
+        mediaType: "music" as MediaType,
+        badge: "TRACK",
+        image: r.artworkUrl100!.replace("100x100bb", "600x600bb"),
+        previewUrl: r.previewUrl,
+        durationMs: r.trackTimeMillis,
+      }))
+  } catch {
+    return []
+  }
+}
+
 async function fetchBooks(q: string, limit: number, page = 1): Promise<CatalogSearchItem[]> {
   const term = q || "science fiction literature"
   try {
@@ -266,6 +312,7 @@ export async function GET(request: Request) {
   const page = Math.max(1, Number(searchParams.get("page") || "1") || 1)
   const relatedCanonical = searchParams.get("relatedCanonical") || ""
   const relatedTitle = searchParams.get("relatedTitle") || ""
+  const includeTracks = searchParams.get("includeTracks") === "1"
 
   // Dynamic taste-graph spawns when user picks an item
   if (relatedTitle) {
@@ -304,11 +351,14 @@ export async function GET(request: Request) {
   if (category === "book") {
     return NextResponse.json({ items: await fetchBooks(q, 8, page) })
   }
+  if (category === "track") {
+    return NextResponse.json({ items: await fetchItunesTracks(q, 8, page) })
+  }
 
   const [movies, tv, music, books] = await Promise.all([
     fetchTmdb("movie", q, 2, page),
     fetchTmdb("tv", q, 2, page),
-    fetchItunes("music", q, 2, page),
+    includeTracks ? fetchItunesTracks(q, 2, page) : fetchItunes("music", q, 2, page),
     fetchBooks(q, 2, page),
   ])
 

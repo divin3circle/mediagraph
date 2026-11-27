@@ -1,4 +1,4 @@
-import type { MediaType } from "@media-graph/shared"
+import { humanVibeTags, type MediaType } from "@media-graph/shared"
 
 export const EMBEDDING_DIMENSIONS = 768
 
@@ -12,12 +12,13 @@ export interface EmbeddableMediaInput {
 }
 
 export function buildMediaEmbeddingText(input: EmbeddableMediaInput): string {
+  const humanTags = humanVibeTags(input.vibeTags ?? [])
   const parts = [
     input.mediaType ? `Format: ${input.mediaType}` : "",
     `Title: ${input.title}`,
     input.creator ? `Creator: ${input.creator}` : "",
     input.pacing ? `Pacing: ${input.pacing}` : "",
-    input.vibeTags?.length ? `Vibes: ${input.vibeTags.join(", ")}` : "",
+    humanTags.length ? `Vibes: ${humanTags.join(", ")}` : "",
     input.moodSummary ? `Mood & Atmosphere: ${input.moodSummary}` : "",
   ].filter(Boolean)
   return parts.join(". ")
@@ -33,12 +34,22 @@ export function deterministicFallbackEmbedding(
   text: string,
   dimensions = EMBEDDING_DIMENSIONS,
 ): number[] {
+  const structuralTokens = new Set([
+    "format",
+    "title",
+    "creator",
+    "pacing",
+    "vibes",
+    "mood",
+    "atmosphere",
+  ])
   const vec = new Array<number>(dimensions).fill(0)
   const tokens = text
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, " ")
     .split(/\s+/)
     .filter(Boolean)
+    .filter((token) => !structuralTokens.has(token))
 
   for (const token of tokens) {
     let h1 = 2166136261

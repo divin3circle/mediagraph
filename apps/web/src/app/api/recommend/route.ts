@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { SEED_LIBRARY_ITEMS, type MediaType } from "@media-graph/shared"
+import type { MediaType } from "@media-graph/shared"
 import {
   buildMediaEmbeddingText,
   cosineSimilarity,
@@ -52,19 +52,10 @@ export async function POST(request: Request) {
       provider = embedded.provider
     }
 
-    const pool: RecommendCandidateInput[] =
-      body.candidates && body.candidates.length > 0
-        ? body.candidates
-        : SEED_LIBRARY_ITEMS.map((item) => ({
-            canonicalId: item.canonicalId,
-            title: item.title,
-            creator: item.creator,
-            mediaType: item.mediaType,
-            coverUrl: item.coverUrl,
-            vibeTags: item.vibeTags,
-            moodSummary: item.moodSummary,
-            pacing: item.pacing,
-          }))
+    if (!body.candidates || body.candidates.length === 0) {
+      return NextResponse.json({ provider: "empty-catalog", results: [] })
+    }
+    const pool: RecommendCandidateInput[] = body.candidates
 
     const filtered = pool.filter((item) => {
       if (targetFormat !== "all" && item.mediaType !== targetFormat) return false

@@ -191,7 +191,7 @@ const SLIDES = ["/gateway/slide-1.jpg", "/gateway/slide-2.webp", "/gateway/slide
 const SLIDE_META = [
   {
     title: "01 • Universal Smart Capture",
-    subtitle: "Paste any messy TikTok caption, YouTube link, or group-chat recommendation — organized into your library automatically.",
+    subtitle: "Paste any TikTok caption, Spotify or Apple Music link, Goodreads or IMDb page - playlists and titles land in your library automatically.",
     href: "#story",
   },
   {
@@ -1131,7 +1131,7 @@ export default function MediaGraphLanding({
                   </div>
                   <h3 className="ea-h4">01 — Universal Smart Capture</h3>
                   <p className="ea-small">
-                    Paste any messy URL, social caption, or chat recommendation. Media Graph extracts the title, creator, cover art, and mood tags automatically.
+                    Paste any URL, social caption, or chat recommendation. Media Graph resolves the title, creator, cover art, and mood tags automatically - and imports Spotify playlists and Apple Music albums whole, previews included.
                   </p>
                   <a className="ea-chipbtn" href="#archive">
                     How it works?

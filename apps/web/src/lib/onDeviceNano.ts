@@ -90,3 +90,53 @@ Return JSON array of 9 objects with keys: mediaType ("movie"|"book"|"music"), ti
     } catch {}
   }
 }
+
+/**
+ * One-sentence AI explanation of the connection between two library items,
+ * generated on-device. Returns null when Gemini Nano is unavailable so the
+ * caller can fall back to a template.
+ */
+export async function generateBridgeNote(params: {
+  aTitle: string
+  aCreator: string
+  aType: string
+  bTitle: string
+  bCreator: string
+  bType: string
+  sharedVibes: string[]
+}): Promise<string | null> {
+  if (typeof window === "undefined") return null
+  const ready = await isGeminiNanoReady()
+  if (!ready) return null
+
+  const win = window as unknown as {
+    LanguageModel?: NanoLanguageModelGlobal
+    ai?: LegacyWindowAi
+  }
+
+  let session: NanoSession | null = null
+  try {
+    const factory = win.LanguageModel?.create
+      ? win.LanguageModel.create.bind(win.LanguageModel)
+      : win.ai?.languageModel?.create?.bind(win.ai.languageModel)
+    if (!factory) return null
+
+    session = await factory({
+      systemPrompt:
+        "You explain the hidden connection between two works of film, literature, or music in one evocative sentence of at most 18 words. No preamble, no quotes, no lists.",
+    })
+
+    const raw = await session.prompt(
+      `"${params.aTitle}" (${params.aType} by ${params.aCreator}) and "${params.bTitle}" (${params.bType} by ${params.bCreator}). Shared moods: ${params.sharedVibes.join(", ") || "atmospheric similarity"}. Explain their connection in one sentence.`,
+    )
+    const clean = raw.replace(/```/g, "").trim().replace(/^["']+|["']+$/g, "")
+    if (!clean) return null
+    return clean.length > 160 ? `${clean.slice(0, 157).trim()}...` : clean
+  } catch {
+    return null
+  } finally {
+    try {
+      session?.destroy?.()
+    } catch {}
+  }
+}
