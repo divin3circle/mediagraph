@@ -2,16 +2,19 @@
 
 import React, { useState } from "react"
 import { AnimatePresence, motion } from "framer-motion"
-import { X } from "lucide-react"
+import { UserPlus, X } from "lucide-react"
 import type { SocialCircleRoomType } from "@media-graph/shared"
+import { isSimulatedMember } from "@/lib/circlesStore"
 import { ROOM_META, type SocialCircle } from "@/mock/circlesData"
 
 export interface CircleModalsProps {
   modalOpen: "create" | "join" | "members" | null
   onClose: () => void
   onSwitchTab: (tab: "create" | "join") => void
-  activeCircle: SocialCircle
+  activeCircle: SocialCircle | null
   onToggleMemberTonight: (uid: string) => void
+  onToggleSimulation: (enabled: boolean) => void
+  onOpenInvite: () => void
   onCreateCircle: (name: string, roomType: SocialCircleRoomType) => void
   onJoinCircle: (code: string) => void
 }
@@ -22,12 +25,15 @@ export default function CircleModals({
   onSwitchTab,
   activeCircle,
   onToggleMemberTonight,
+  onToggleSimulation,
+  onOpenInvite,
   onCreateCircle,
   onJoinCircle,
 }: CircleModalsProps) {
   const [newName, setNewName] = useState("")
   const [newRoomType, setNewRoomType] = useState<SocialCircleRoomType>("watch_night")
   const [joinCode, setJoinCode] = useState("")
+  const simulationOn = activeCircle?.simulationEnabled !== false
 
   return (
     <AnimatePresence>
@@ -47,7 +53,7 @@ export default function CircleModals({
             className="w-full max-w-md rounded-[28px] border border-border bg-card p-6 shadow-2xl"
           >
             <div className="flex items-center justify-between mb-4">
-              {modalOpen === "members" ? (
+              {modalOpen === "members" && activeCircle ? (
                 <h3 className="text-base font-semibold text-foreground">
                   {activeCircle.name} · Members
                 </h3>
@@ -89,47 +95,101 @@ export default function CircleModals({
             </div>
 
             {modalOpen === "members" ? (
+              !activeCircle ? null : (
               <div className="flex flex-col gap-2">
                 <p className="text-xs text-muted-foreground mb-1">
                   Toggle who is joining tonight to re-synthesize consensus picks.
                 </p>
-                {activeCircle.members.map((m) => (
+
+                <div className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-border bg-background">
+                  <div>
+                    <div className="text-xs font-semibold text-foreground">
+                      Simulated members
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {simulationOn
+                        ? "Mock members count toward consensus"
+                        : "Mock members excluded from consensus"}
+                    </div>
+                  </div>
                   <button
-                    key={m.uid}
                     type="button"
-                    onClick={() => onToggleMemberTonight(m.uid)}
-                    className={`flex items-center justify-between p-3 rounded-2xl border text-left transition-colors cursor-pointer ${
-                      m.activeTonight
-                        ? "bg-background border-border text-foreground"
-                        : "bg-secondary/40 border-border/50 text-muted-foreground opacity-60"
+                    role="switch"
+                    aria-checked={simulationOn}
+                    aria-label="Toggle simulated members"
+                    onClick={() => onToggleSimulation(!simulationOn)}
+                    className={`relative h-6 w-11 shrink-0 rounded-full transition-colors cursor-pointer ${
+                      simulationOn ? "bg-[#10b981]" : "bg-secondary border border-border"
                     }`}
                   >
-                    <div className="flex items-center gap-3">
-                      <span
-                        className="size-8 rounded-full text-xs font-bold text-white flex items-center justify-center"
-                        style={{ backgroundColor: m.accent }}
-                      >
-                        {m.initials}
-                      </span>
-                      <div>
-                        <div className="text-sm font-semibold">{m.displayName}</div>
-                        <div className="text-[11px] text-muted-foreground">
-                          {m.topVibes.map((v) => `#${v}`).join(" · ")}
-                        </div>
-                      </div>
-                    </div>
                     <span
-                      className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold ${
-                        m.activeTonight
-                          ? "bg-[#10b981]/15 text-[#10b981]"
-                          : "bg-secondary text-muted-foreground"
+                      className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform ${
+                        simulationOn ? "translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {activeCircle.members.map((m) => {
+                  const excluded = !simulationOn && isSimulatedMember(activeCircle, m)
+                  return (
+                    <button
+                      key={m.uid}
+                      type="button"
+                      disabled={excluded}
+                      onClick={() => onToggleMemberTonight(m.uid)}
+                      className={`flex items-center justify-between gap-2 p-3 rounded-2xl border text-left transition-colors ${
+                        excluded
+                          ? "bg-secondary/30 border-border/50 text-muted-foreground opacity-50 cursor-not-allowed"
+                          : m.activeTonight
+                            ? "bg-background border-border text-foreground cursor-pointer"
+                            : "bg-secondary/40 border-border/50 text-muted-foreground opacity-60 cursor-pointer"
                       }`}
                     >
-                      {m.activeTonight ? "Joining" : "Muted"}
-                    </span>
-                  </button>
-                ))}
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className="size-8 rounded-full text-xs font-bold text-white flex items-center justify-center shrink-0"
+                          style={{ backgroundColor: m.accent }}
+                        >
+                          {m.initials}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold">{m.displayName}</div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {m.topVibes.map((v) => `#${v}`).join(" · ")}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {excluded && (
+                          <span className="px-2 py-0.5 rounded-full bg-secondary text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                            Sim
+                          </span>
+                        )}
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold ${
+                            m.activeTonight
+                              ? "bg-[#10b981]/15 text-[#10b981]"
+                              : "bg-secondary text-muted-foreground"
+                          }`}
+                        >
+                          {m.activeTonight ? "Joining" : "Muted"}
+                        </span>
+                      </div>
+                    </button>
+                  )
+                })}
+
+                <button
+                  type="button"
+                  onClick={onOpenInvite}
+                  className="mt-1 h-9 rounded-full border border-border bg-background hover:bg-secondary text-xs font-semibold text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <UserPlus className="size-3.5" />
+                  <span>Invite with Code</span>
+                </button>
               </div>
+              )
             ) : modalOpen === "create" ? (
               <form
                 onSubmit={(e) => {

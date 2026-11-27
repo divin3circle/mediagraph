@@ -16,9 +16,11 @@ export interface ConsensusSpotlightCardProps {
   loading: boolean
   isDark: boolean
   savedListDone: boolean
+  savedPickIds: string[]
   onRefresh: () => void
   onLockPick: (title: string) => void
   onVote: (pickId: string) => void
+  onSavePick: (pick: ConsensusCard) => void
   onSaveGroupList: () => void
   onOpenMembers: () => void
 }
@@ -31,9 +33,11 @@ export default function ConsensusSpotlightCard({
   loading,
   isDark,
   savedListDone,
+  savedPickIds,
   onRefresh,
   onLockPick,
   onVote,
+  onSavePick,
   onSaveGroupList,
   onOpenMembers,
 }: ConsensusSpotlightCardProps) {
@@ -58,6 +62,7 @@ export default function ConsensusSpotlightCard({
   }
 
   const isLockedFocused = activeCircle.lockedTitle === focusedPick.title
+  const isPickSaved = savedPickIds.includes(focusedPick.id)
 
   return (
     <motion.div
@@ -175,8 +180,22 @@ export default function ConsensusSpotlightCard({
 
         <button
           type="button"
+          onClick={() => onSavePick(focusedPick)}
+          disabled={isPickSaved}
+          className={`h-9 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border transition-colors ml-auto ${
+            isPickSaved
+              ? "bg-[#10b981]/15 text-[#10b981] border-[#10b981]/30 cursor-default"
+              : "bg-background text-foreground border-border hover:bg-secondary cursor-pointer"
+          }`}
+        >
+          {isPickSaved ? <Check className="size-3.5" /> : <BookmarkPlus className="size-3.5" />}
+          <span>{isPickSaved ? "In Vault" : "Add to My Vault"}</span>
+        </button>
+
+        <button
+          type="button"
           onClick={onSaveGroupList}
-          className="h-9 px-3.5 rounded-full border border-border bg-background hover:bg-secondary text-xs font-semibold text-foreground inline-flex items-center gap-1.5 cursor-pointer ml-auto"
+          className="h-9 px-3.5 rounded-full border border-border bg-background hover:bg-secondary text-xs font-semibold text-foreground inline-flex items-center gap-1.5 cursor-pointer"
         >
           {savedListDone ? <Check className="size-3.5" /> : <BookmarkPlus className="size-3.5" />}
           <span>

@@ -1,22 +1,36 @@
 "use client"
 
 import React, { useEffect, useMemo, useState } from "react"
-import { Copy, Plus, UserPlus, Users } from "lucide-react"
+import { Copy, Plus, RefreshCw, UserPlus, Users } from "lucide-react"
 import type { SocialCircleRoomType } from "@media-graph/shared"
 import { useThemeMode } from "@/hooks/useThemeMode"
 import { useAuth } from "@/hooks/useAuth"
+import { useAppConfig } from "@/hooks/useAppConfig"
 import {
   createCircleRoom,
+  isSimulatedMember,
   joinCircleByInviteCode,
   subscribeUserCircles,
   synthesizeGroupCentroidConsensus,
   updateCircleRoom,
 } from "@/lib/circlesStore"
-import { upsertLibraryItem, upsertPlaylist, type VaultPlaylist } from "@/lib/vaultStore"
+import { getCachedGeneration, setCachedGeneration } from "@/lib/generationCache"
+import {
+  consumeQuotaOp,
+  DailyQuotaError,
+  QUOTA_DENIED_DESCRIPTION,
+  QUOTA_DENIED_TITLE,
+  newOperationId,
+} from "@/lib/dailyQuota"
+import {
+  subscribePlaylists,
+  upsertLibraryItem,
+  upsertPlaylist,
+  type VaultPlaylist,
+} from "@/lib/vaultStore"
 import {
   CIRCLE_DEFAULT_COVERS,
   ROOM_META,
-  SEED_CIRCLES,
   type ConsensusCard,
   type SocialCircle,
 } from "@/mock/circlesData"
@@ -28,12 +42,23 @@ import SoundtrackPromptInput, {
 import EmptyState from "@/components/ui/EmptyState"
 import CircleModals from "./circles/CircleModals"
 import ConsensusSpotlightCard from "./circles/ConsensusSpotlightCard"
+import InviteCircleModal from "./circles/InviteCircleModal"
 
 export interface CirclesViewProps {
   onNotify: (msg: string) => void
 }
 
-const CIRCLES_CONSENSUS_CACHE_KEY = "mediagraph_circles_consensus_v1"
+function pickKey(pick: { mediaType: string; title: string }): string {
+  return `${pick.mediaType}::${pick.title.trim().toLowerCase()}`
+}
+
+function getPresentMembers(circle: SocialCircle) {
+  return circle.members.filter(
+    (m) =>
+      m.activeTonight &&
+      (circle.simulationEnabled !== false || !isSimulatedMember(circle, m)),
+  )
+}
 
 async function enrichCirclePickCover(
   title: string,
@@ -56,13 +81,18 @@ async function enrichCirclePickCover(
 export default function CirclesView({ onNotify }: CirclesViewProps) {
   const { user } = useAuth()
   const { isDark } = useThemeMode()
+  const { config } = useAppConfig()
   const [circles, setCircles] = useState<SocialCircle[]>([])
   const [activeCircleId, setActiveCircleId] = useState<string>("")
   const [picks, setPicks] = useState<ConsensusCard[]>([])
   const [focusedPickIdx, setFocusedPickIdx] = useState(0)
   const [loading, setLoading] = useState(false)
   const [savedListDone, setSavedListDone] = useState(false)
+  const [savedPickIds, setSavedPickIds] = useState<string[]>([])
   const [modalOpen, setModalOpen] = useState<"create" | "join" | "members" | null>(null)
+  const [inviteOpen, setInviteOpen] = useState(false)
+  const [inviteCircle, setInviteCircle] = useState<SocialCircle | null>(null)
+  const [aiFallback, setAiFallback] = useState(false)
 
   useEffect(() => {
     return subscribeUserCircles(user?.uid, (nextCircles) => {
@@ -81,39 +111,55 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
   const activeCircle = circles[activeCircleIndex]
 
   const activeMembers = useMemo(
-    () => (activeCircle ? activeCircle.members.filter((m) => m.activeTonight) : []),
+    () => (activeCircle ? getPresentMembers(activeCircle) : []),
     [activeCircle],
   )
 
-  const synthesizeCircle = async (circle: SocialCircle, customGoal?: string) => {
-    const present = circle.members.filter((m) => m.activeTonight)
+  const synthesizeCircle = async (
+    circle: SocialCircle,
+    customGoal?: string,
+    force = false,
+  ) => {
+    const present = getPresentMembers(circle)
     if (present.length === 0) {
       setPicks([])
       return
     }
 
     const cacheKey = `${circle.id}::${present.map((m) => m.uid).sort().join(",")}`
-    if (!customGoal && typeof window !== "undefined") {
+    if (!customGoal && !force) {
+      const cached = await getCachedGeneration<ConsensusCard[]>(user?.uid, "consensus", cacheKey)
+      if (cached && cached.length > 0) {
+        setPicks(cached)
+        setFocusedPickIdx(0)
+        return
+      }
+    }
+
+    const preferLocalScoring = config.defaultRoutingMode === "prefer_on_device"
+    if (!preferLocalScoring) {
       try {
-        const raw = window.localStorage.getItem(CIRCLES_CONSENSUS_CACHE_KEY)
-        const parsed = raw ? (JSON.parse(raw) as Record<string, ConsensusCard[]>) : {}
-        if (parsed[cacheKey] && parsed[cacheKey].length > 0) {
-          setPicks(parsed[cacheKey])
-          setFocusedPickIdx(0)
-          return
+        await consumeQuotaOp(user?.uid, newOperationId())
+      } catch (err) {
+        if (err instanceof DailyQuotaError) {
+          onNotify(`${QUOTA_DENIED_TITLE} - ${QUOTA_DENIED_DESCRIPTION}`)
         }
-      } catch {}
+        return
+      }
     }
 
     setLoading(true)
     setSavedListDone(false)
     setFocusedPickIdx(0)
     try {
-      const consensusPicks = await synthesizeGroupCentroidConsensus(
+      const { picks: consensusPicks, telemetry } = await synthesizeGroupCentroidConsensus(
         circle,
         present,
         customGoal,
+        user?.uid,
+        { preferLocalScoring },
       )
+      setAiFallback(Boolean(telemetry.usedFallback))
       const covers = await Promise.all(
         consensusPicks.map((pick, idx) =>
           enrichCirclePickCover(
@@ -123,21 +169,21 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
           ),
         ),
       )
-      const built: ConsensusCard[] = consensusPicks.map((pick, idx) => ({
-        ...pick,
-        id: `${circle.id}-pick-${idx}-${Date.now()}`,
-        coverUrl: covers[idx],
-        votes: Math.max(1, present.length - idx),
-        userVoted: idx === 0,
-      }))
+      const docVotes = circle.votes ?? {}
+      const myUid = user?.uid ?? ""
+      const built: ConsensusCard[] = consensusPicks.map((pick, idx) => {
+        const voters = docVotes[pickKey(pick)] ?? []
+        return {
+          ...pick,
+          id: pickKey(pick),
+          coverUrl: covers[idx],
+          votes: voters.length,
+          userVoted: Boolean(myUid) && voters.includes(myUid),
+        }
+      })
       setPicks(built)
-      if (!customGoal && typeof window !== "undefined") {
-        try {
-          const raw = window.localStorage.getItem(CIRCLES_CONSENSUS_CACHE_KEY)
-          const parsed = raw ? (JSON.parse(raw) as Record<string, ConsensusCard[]>) : {}
-          parsed[cacheKey] = built
-          window.localStorage.setItem(CIRCLES_CONSENSUS_CACHE_KEY, JSON.stringify(parsed))
-        } catch {}
+      if (!customGoal) {
+        await setCachedGeneration(user?.uid, "consensus", cacheKey, built)
       }
       if (customGoal) onNotify(`Updated consensus for "${circle.name}"`)
     } finally {
@@ -175,14 +221,35 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
     synthesizeCircle(updatedCircle)
   }
 
+  const toggleSimulation = (enabled: boolean) => {
+    if (!activeCircle) return
+    const updatedCircle: SocialCircle = { ...activeCircle, simulationEnabled: enabled }
+    setCircles((prev) => prev.map((c) => (c.id === updatedCircle.id ? updatedCircle : c)))
+    void updateCircleRoom(user?.uid, updatedCircle)
+    synthesizeCircle(updatedCircle)
+  }
+
   const handleVote = (pickId: string) => {
+    if (!activeCircle || !user?.uid) return
+    const pick = picks.find((p) => p.id === pickId)
+    if (!pick) return
+    const key = pickKey(pick)
+    const docVotes = activeCircle.votes ?? {}
+    const voters = docVotes[key] ?? []
+    const nextVoters = voters.includes(user.uid)
+      ? voters.filter((v) => v !== user.uid)
+      : [...voters, user.uid]
+    const nextVotes: Record<string, string[]> = { ...docVotes, [key]: nextVoters }
+    const updatedCircle: SocialCircle = { ...activeCircle, votes: nextVotes }
+    setCircles((prev) => prev.map((c) => (c.id === updatedCircle.id ? updatedCircle : c)))
+    void updateCircleRoom(user.uid, updatedCircle)
     setPicks((prev) =>
       prev.map((p) =>
         p.id === pickId
           ? {
               ...p,
-              userVoted: !p.userVoted,
-              votes: p.userVoted ? Math.max(0, p.votes - 1) : p.votes + 1,
+              userVoted: nextVoters.includes(user.uid),
+              votes: nextVoters.length,
             }
           : p,
       ),
@@ -241,6 +308,62 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
     onNotify(`Saved ${picks.length} ${activeCircle.name} picks to My Vault → ${dest}`)
   }
 
+  const handleSavePickToVault = (pick: ConsensusCard) => {
+    if (!activeCircle) return
+    if (pick.mediaType === "music") {
+      const trackId = `tr-${pick.id}`
+      const unsub = subscribePlaylists(user?.uid, (currentPlaylists) => {
+        unsub()
+        const targetName = `${activeCircle.name} Mix`
+        const existingPl = currentPlaylists.find((p) => p.name === targetName)
+        const newTrack = {
+          id: trackId,
+          title: pick.title,
+          artist: pick.creator,
+          duration: "",
+          coverUrl: pick.coverUrl,
+        }
+        const updatedPl: VaultPlaylist = existingPl
+          ? {
+              ...existingPl,
+              tracks: existingPl.tracks.some((t) => t.id === trackId)
+                ? existingPl.tracks
+                : [newTrack, ...existingPl.tracks],
+            }
+          : {
+              id: `pl-${Date.now()}`,
+              name: targetName,
+              description: `Group consensus picks from ${activeCircle.name}.`,
+              vibeTag: pick.sharedVibes[0] || "circle-mix",
+              tracks: [newTrack],
+            }
+        void upsertPlaylist(user?.uid, updatedPl)
+      })
+    } else {
+      void upsertLibraryItem(user?.uid, {
+        id: `circle-pick-${activeCircle.id}-${pick.id}`,
+        canonicalId: pick.id,
+        title: pick.title,
+        mediaType: pick.mediaType,
+        creator: pick.creator,
+        coverUrl: pick.coverUrl,
+        vibeTags: [...pick.sharedVibes, "circle-consensus"],
+        moodSummary: pick.reason,
+        curatorNote: `Consensus pick for ${activeCircle.name}`,
+        pacing: "measured",
+        inferenceSource: "cloud",
+        createdAt: Date.now(),
+      })
+    }
+    setSavedPickIds((prev) => (prev.includes(pick.id) ? prev : [...prev, pick.id]))
+    onNotify(`Added to My Vault: "${pick.title}"`)
+  }
+
+  const openInviteModal = (circle: SocialCircle) => {
+    setInviteCircle(circle)
+    setInviteOpen(true)
+  }
+
   const handleCreateCircle = async (name: string, roomType: SocialCircleRoomType) => {
     const created = await createCircleRoom(
       user?.uid,
@@ -251,15 +374,21 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
     setCircles((prev) => [created, ...prev])
     setActiveCircleId(created.id)
     setModalOpen(null)
-    onNotify(`Created "${created.name}" (${created.inviteCode})`)
+    openInviteModal(created)
+    onNotify(`Created "${created.name}"`)
   }
 
   const handleJoinCircle = async (code: string) => {
-    const { circle, status } = await joinCircleByInviteCode(
+    const result = await joinCircleByInviteCode(
       user?.uid,
       user?.displayName || "You",
       code,
     )
+    if (!result) {
+      onNotify("No circle found with that code")
+      return
+    }
+    const { circle, status } = result
     setCircles((prev) => [circle, ...prev.filter((c) => c.id !== circle.id)])
     setActiveCircleId(circle.id)
     setModalOpen(null)
@@ -311,10 +440,19 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
           modalOpen={modalOpen}
           onClose={() => setModalOpen(null)}
           onSwitchTab={setModalOpen}
-          activeCircle={SEED_CIRCLES[0]}
+          activeCircle={null}
           onToggleMemberTonight={() => {}}
+          onToggleSimulation={() => {}}
+          onOpenInvite={() => {}}
           onCreateCircle={handleCreateCircle}
           onJoinCircle={handleJoinCircle}
+        />
+
+        <InviteCircleModal
+          open={inviteOpen}
+          onClose={() => setInviteOpen(false)}
+          circle={inviteCircle}
+          onNotify={onNotify}
         />
       </div>
     )
@@ -356,16 +494,9 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
 
           <button
             type="button"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(
-                  `Join my "${activeCircle.name}" circle on Media Graph: ${activeCircle.inviteCode}`,
-                )
-              } catch {}
-              onNotify(`Copied invite code ${activeCircle.inviteCode}`)
-            }}
+            onClick={() => openInviteModal(activeCircle)}
             className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary/70 hover:bg-secondary text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-            title="Copy circle invite code"
+            title="View circle invite code"
           >
             <span>{activeCircle.inviteCode}</span>
             <Copy className="size-3" />
@@ -373,6 +504,27 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
         </div>
 
         <div className="flex items-center gap-1.5">
+          {aiFallback && (
+            <span
+              className="h-8 px-3 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[11px] font-medium inline-flex items-center"
+              title="AI engine unreachable, picks came from the built-in catalog"
+            >
+              Built-in catalog
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => synthesizeCircle(activeCircle, undefined, true)}
+            disabled={loading}
+            className="h-8 px-3 rounded-full border border-border bg-card text-xs font-medium text-foreground hover:bg-secondary inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            title="Run consensus for present members"
+          >
+            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span className="hidden sm:inline">
+              {loading ? "Synthesizing" : "Run Consensus"}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={() => setModalOpen("members")}
@@ -440,9 +592,11 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
               loading={loading}
               isDark={isDark}
               savedListDone={savedListDone}
+              savedPickIds={savedPickIds}
               onRefresh={() => synthesizeCircle(activeCircle)}
               onLockPick={handleLockPick}
               onVote={handleVote}
+              onSavePick={handleSavePickToVault}
               onSaveGroupList={handleSaveGroupListToVault}
               onOpenMembers={() => setModalOpen("members")}
             />
@@ -472,8 +626,20 @@ export default function CirclesView({ onNotify }: CirclesViewProps) {
         onSwitchTab={setModalOpen}
         activeCircle={activeCircle}
         onToggleMemberTonight={toggleMemberTonight}
+        onToggleSimulation={toggleSimulation}
+        onOpenInvite={() => {
+          setModalOpen(null)
+          openInviteModal(activeCircle)
+        }}
         onCreateCircle={handleCreateCircle}
         onJoinCircle={handleJoinCircle}
+      />
+
+      <InviteCircleModal
+        open={inviteOpen}
+        onClose={() => setInviteOpen(false)}
+        circle={inviteCircle}
+        onNotify={onNotify}
       />
     </div>
   )
