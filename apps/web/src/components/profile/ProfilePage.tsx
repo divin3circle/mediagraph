@@ -17,6 +17,7 @@ import {
   Layers,
   Pin,
   PinOff,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -94,7 +95,7 @@ function typeIcon(mediaType: MediaType) {
 
 export default function ProfilePage() {
   const router = useRouter()
-  const { user, profile, loading: authLoading, access, refreshProfile } = useAuth()
+  const { user, profile, loading: authLoading, access, isAdmin, refreshProfile } = useAuth()
   const { isDark } = useThemeMode()
   const { config, updateConfig, resetWorkspace } = useAppConfig()
   const { showToast } = useToast()
@@ -295,6 +296,15 @@ export default function ProfilePage() {
             <ArrowLeft className="size-3.5" />
             <span>Dashboard</span>
           </Link>
+          {isAdmin && (
+            <Link
+              href="/admin"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-border bg-card text-xs font-semibold text-[#10b981] hover:bg-secondary transition-colors"
+            >
+              <ShieldCheck className="size-3.5" />
+              <span>Admin</span>
+            </Link>
+          )}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">

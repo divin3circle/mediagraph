@@ -16,6 +16,7 @@ export interface AuthContextValue {
   profile: UserProfile | null
   loading: boolean
   access: AccessStatus | "loading"
+  isAdmin: boolean
   refreshProfile: () => Promise<UserProfile | null>
   signOut: () => Promise<void>
 }
@@ -27,17 +28,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [access, setAccess] = useState<AccessStatus | "loading">("loading")
+  const [isAdmin, setIsAdmin] = useState(false)
 
   const syncUserProfile = useCallback(async (sessionUser: AuthSessionUser | null) => {
     if (!sessionUser) {
       setProfile(null)
       setAccess("loading")
+      setIsAdmin(false)
       return null
     }
     const existing = await getUserProfile(sessionUser.uid)
     const resolved = existing ?? (await ensureUserProfile(sessionUser))
     setProfile(resolved)
-    setAccess(await resolveAccess(sessionUser.uid, sessionUser.email, resolved))
+    const verdict = await resolveAccess(sessionUser.uid, sessionUser.email, resolved)
+    setAccess(verdict.status)
+    setIsAdmin(verdict.isAdmin)
     return resolved
   }, [])
 
@@ -92,10 +97,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null)
     setProfile(null)
     setAccess("loading")
+    setIsAdmin(false)
   }, [])
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, access, refreshProfile, signOut }}>
+    <AuthContext.Provider value={{ user, profile, loading, access, isAdmin, refreshProfile, signOut }}>
       {children}
     </AuthContext.Provider>
   )

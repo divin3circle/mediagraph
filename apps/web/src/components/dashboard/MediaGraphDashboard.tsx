@@ -151,7 +151,7 @@ function ForYouBentoSkeleton() {
 export default function MediaGraphDashboard() {
   const router = useRouter()
   const queryClient = useQueryClient()
-  const { user, profile, loading: authLoading, signOut } = useAuth()
+  const { user, profile, loading: authLoading, isAdmin, signOut } = useAuth()
   const { isDark: dark, toggleTheme } = useThemeMode()
   const { config, updateConfig, resetWorkspace } = useAppConfig()
   const { showToast: showHaloToast } = useToast()
@@ -455,6 +455,8 @@ export default function MediaGraphDashboard() {
   const handleProfileAction = async (action: string) => {
     if (action === "settings") {
       router.push("/profile")
+    } else if (action === "admin") {
+      router.push("/admin")
     } else if (action === "pricing") {
       router.push("/pricing")
     } else if (action === "signout") {
@@ -510,6 +512,9 @@ export default function MediaGraphDashboard() {
         }
         options={[
           { value: "settings", label: "Account Settings", tag: profile?.displayName?.split(" ")[0] || "Prefs" },
+          ...(isAdmin
+            ? [{ value: "admin", label: "Admin Panel", tag: "Beta" }]
+            : []),
           { value: "pricing", label: "Pricing & Plan", tag: profile?.plan === "pro" ? "Pro" : "Free" },
           { value: "signout", label: "Sign Out" },
         ]}

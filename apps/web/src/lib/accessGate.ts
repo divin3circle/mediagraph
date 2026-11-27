@@ -69,16 +69,19 @@ async function joinWaitlistIfNew(email: string, displayName: string): Promise<vo
  * queued in the waitlist collection for the owner to promote later.
  * Existing accounts are re-evaluated on every login, so promoting an email
  * in the allowlist doc is enough to let someone in - no manual profile edits.
+ * Admin emails are always granted and flagged so the UI can surface /admin.
  */
 export async function resolveAccess(
   uid: string,
   email: string | null | undefined,
   profile: UserProfile,
-): Promise<AccessStatus> {
+): Promise<{ status: AccessStatus; isAdmin: boolean }> {
   const { db } = getFirebaseServices()
-  if (!db) return "granted"
+  if (!db) return { status: "granted", isAdmin: false }
 
   const config = await getAccessConfig(db)
+  const isAdminUser = (email ?? "").toLowerCase().length > 0
+    && config.adminEmails.includes((email ?? "").toLowerCase())
   const status: AccessStatus = isEmailAllowed(config, email) ? "granted" : "pending"
 
   if (profile.accessStatus !== status) {
@@ -87,5 +90,5 @@ export async function resolveAccess(
   if (status === "pending" && email) {
     await joinWaitlistIfNew(email, profile.displayName)
   }
-  return status
+  return { status, isAdmin: isAdminUser }
 }
