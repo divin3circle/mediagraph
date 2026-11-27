@@ -19,6 +19,7 @@ import {
   type Firestore,
 } from "firebase/firestore"
 import { fetchAndActivate, getRemoteConfig, getValue, type RemoteConfig } from "firebase/remote-config"
+import { getStorage, type FirebaseStorage } from "firebase/storage"
 import type { HybridRoutingMode } from "@media-graph/shared"
 
 const firebaseConfig = {
@@ -66,6 +67,7 @@ export function getLocalAuthSession(): AuthSessionUser | null {
 let appInstance: FirebaseApp | null = null
 let dbInstance: Firestore | null = null
 let authInstance: Auth | null = null
+let storageInstance: FirebaseStorage | null = null
 let rcInstance: RemoteConfig | null = null
 let appCheckInitialized = false
 
@@ -73,6 +75,7 @@ export function getFirebaseServices(): {
   app: FirebaseApp | null
   db: Firestore | null
   auth: Auth | null
+  storage: FirebaseStorage | null
   remoteConfig: RemoteConfig | null
   appCheckReady: boolean
 } {
@@ -81,6 +84,7 @@ export function getFirebaseServices(): {
       app: null,
       db: null,
       auth: null,
+      storage: null,
       remoteConfig: null,
       appCheckReady: false,
     }
@@ -126,6 +130,14 @@ export function getFirebaseServices(): {
     authInstance = getAuth(appInstance)
   }
 
+  if (!storageInstance && appInstance && firebaseConfig.storageBucket) {
+    try {
+      storageInstance = getStorage(appInstance)
+    } catch {
+      storageInstance = null
+    }
+  }
+
   if (typeof window !== "undefined" && !rcInstance && appInstance) {
     try {
       rcInstance = getRemoteConfig(appInstance)
@@ -142,6 +154,7 @@ export function getFirebaseServices(): {
     app: appInstance,
     db: dbInstance,
     auth: authInstance,
+    storage: storageInstance,
     remoteConfig: rcInstance,
     appCheckReady: appCheckInitialized || Boolean(process.env.NEXT_PUBLIC_FIREBASE_APPCHECK_DEBUG_TOKEN),
   }

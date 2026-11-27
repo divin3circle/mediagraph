@@ -8,6 +8,9 @@ export interface UserProfile {
   email: string | null
   displayName: string
   photoURL?: string | null
+  bannerURL?: string | null
+  bio?: string
+  pinnedItemIds?: string[]
   onboardingCompleted: boolean
   plan: "explorer" | "pro" | "group"
   connectedPlatforms: string[]
