@@ -13,7 +13,7 @@
     "@media-graph/shared": "*",
     "@tanstack/react-query": "^5.108.1",
     "clsx": "^2.1.1",
-    "firebase": "^11.10.0",
+    "firebase": "^13.4.0",
     "framer-motion": "^12.4.7",
     "gsap": "^3.15.1",
     "lucide-react": "^0.475.0",
