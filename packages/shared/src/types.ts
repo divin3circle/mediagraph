@@ -12,6 +12,7 @@ export interface InferenceTelemetry {
   offlineCapable: boolean
   timestamp: string
   detail?: string
+  usedFallback?: boolean
 }
 
 export interface ExtractedMediaPayload {
@@ -43,6 +44,12 @@ export interface CrossMediaMatch {
   sharedVibes: string[]
   reason: string
   listeningContext?: string
+}
+
+export type SoundtrackPhase = "Opening" | "Tension" | "Climax" | "Afterglow"
+
+export interface SoundtrackCandidate extends CrossMediaMatch {
+  phase: SoundtrackPhase
 }
 
 export interface MoodFilterQuery {

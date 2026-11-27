@@ -48,6 +48,32 @@ export const crossMediaMatcherSchema = Schema.object({
 })
 
 /**
+ * Structured JSON Schema for the Soundtrack Score engine:
+ * a full narrative arc of at least 10 music picks for one film or book.
+ */
+export const soundtrackScoreSchema = Schema.object({
+  properties: {
+    matches: Schema.array({
+      items: Schema.object({
+        properties: {
+          title: Schema.string({ description: "Album or track title" }),
+          mediaType: Schema.enumString({ enum: ["music"] }),
+          creator: Schema.string({ description: "Artist, composer, or ensemble" }),
+          matchScore: Schema.number({ description: "Vibe resonance score from 80 to 99" }),
+          sharedVibes: Schema.array({ items: Schema.string() }),
+          reason: Schema.string({ description: "Why this music matches the emotional pacing and atmosphere" }),
+          listeningContext: Schema.string({ description: "Ideal chapter, scene, or mood moment for this pairing" }),
+          phase: Schema.enumString({
+            enum: ["Opening", "Tension", "Climax", "Afterglow"],
+            description: "Narrative arc position this pick scores",
+          }),
+        },
+      }),
+    }),
+  },
+})
+
+/**
  * Structured JSON Schema for Feature 2b: Natural Language Beyond-Genre Mood Search
  */
 export const moodSearchSchema = Schema.object({

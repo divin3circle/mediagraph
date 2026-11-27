@@ -1,6 +1,29 @@
 import type { LibraryItem, TasteEdge } from "./types"
 
 /**
+ * Tags that describe how an item was captured rather than its atmosphere.
+ * They must never create taste connections.
+ */
+const MECHANICAL_VIBE_TAGS = new Set([
+  "quick-capture",
+  "onboarding-seed",
+  "for-you",
+  "circle-consensus",
+  "imported",
+  "movie",
+  "book",
+  "music",
+  "tv show",
+  "track",
+  "album",
+  "artist",
+])
+
+export function humanVibeTags(tags: string[]): string[] {
+  return tags.filter((t) => !MECHANICAL_VIBE_TAGS.has(t.toLowerCase().trim()))
+}
+
+/**
  * Computes cross-media and same-media Taste Edges based on shared vibeTags and pacing resonance.
  */
 export function buildTasteEdges(items: LibraryItem[]): TasteEdge[] {
@@ -9,9 +32,15 @@ export function buildTasteEdges(items: LibraryItem[]): TasteEdge[] {
     for (let j = i + 1; j < items.length; j++) {
       const a = items[i]
       const b = items[j]
-      const setB = new Set(b.vibeTags.map((t) => t.toLowerCase()))
-      const shared = a.vibeTags.filter((t) => setB.has(t.toLowerCase()))
-      if (a.pacing && b.pacing && a.pacing === b.pacing && !shared.includes(a.pacing)) {
+      const setB = new Set(humanVibeTags(b.vibeTags).map((t) => t.toLowerCase()))
+      const shared = humanVibeTags(a.vibeTags).filter((t) => setB.has(t.toLowerCase()))
+      if (
+        shared.length > 0 &&
+        a.pacing &&
+        b.pacing &&
+        a.pacing === b.pacing &&
+        !shared.includes(a.pacing)
+      ) {
         shared.push(a.pacing)
       }
       if (shared.length > 0) {

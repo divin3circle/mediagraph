@@ -1,10 +1,17 @@
 import type { FirebaseApp } from "firebase/app"
-import { getAI, getGenerativeModel, GoogleAIBackend, type ModelParams } from "firebase/ai"
+import {
+  getAI,
+  getGenerativeModel,
+  GoogleAIBackend,
+  InferenceMode as FirebaseInferenceMode,
+  type GenerationConfig,
+} from "firebase/ai"
 import {
   crossMediaMatcherSchema,
   groupConsensusSchema,
   mediaExtractionSchema,
   moodSearchSchema,
+  soundtrackScoreSchema,
 } from "./schemas"
 import type {
   CrossMediaMatch,
@@ -17,6 +24,7 @@ import type {
   MoodFilterQuery,
   RoomConsensusPick,
   RoomMemberProfile,
+  SoundtrackCandidate,
 } from "./types"
 
 export const InferenceMode = {
@@ -33,6 +41,8 @@ export interface HybridAIResult<T> {
 
 /**
  * Checks whether Chrome's built-in Gemini Nano (Prompt API) is available on-device.
+ * Probes time out after 3s because LanguageModel.availability() can hang while
+ * the browser component updater is busy.
  */
 export async function detectChromeGeminiNano(): Promise<{
   available: boolean
@@ -42,27 +52,34 @@ export async function detectChromeGeminiNano(): Promise<{
     return { available: false, status: "ssr" }
   }
   try {
-    const g = window as unknown as Record<string, unknown>
-    const lm = g.LanguageModel as
-      | { availability?: () => Promise<string> }
-      | undefined
-    if (lm && typeof lm.availability === "function") {
-      const avail = await lm.availability()
-      return {
-        available: avail === "available" || avail === "readily",
-        status: `LanguageModel:${avail}`,
+    const probe = (async () => {
+      const g = window as unknown as Record<string, unknown>
+      const lm = g.LanguageModel as
+        | { availability?: () => Promise<string> }
+        | undefined
+      if (lm && typeof lm.availability === "function") {
+        const avail = await lm.availability()
+        return {
+          available: avail === "available" || avail === "readily",
+          status: `LanguageModel:${avail}`,
+        }
       }
-    }
-    const aiObj = g.ai as
-      | { languageModel?: { capabilities?: () => Promise<{ available: string }> } }
-      | undefined
-    if (aiObj?.languageModel?.capabilities) {
-      const cap = await aiObj.languageModel.capabilities()
-      return {
-        available: cap.available === "readily" || cap.available === "available",
-        status: `window.ai:${cap.available}`,
+      const aiObj = g.ai as
+        | { languageModel?: { capabilities?: () => Promise<{ available: string }> } }
+        | undefined
+      if (aiObj?.languageModel?.capabilities) {
+        const cap = await aiObj.languageModel.capabilities()
+        return {
+          available: cap.available === "readily" || cap.available === "available",
+          status: `window.ai:${cap.available}`,
+        }
       }
-    }
+      return { available: false, status: "prompt-api-missing" }
+    })()
+    const timeout = new Promise<{ available: boolean; status: string }>((resolve) =>
+      setTimeout(() => resolve({ available: false, status: "probe-timeout" }), 3000),
+    )
+    return await Promise.race([probe, timeout])
   } catch {
     // Ignore capability probe error
   }
@@ -84,37 +101,31 @@ async function runFirebaseHybridPrompt<T>(params: {
 }): Promise<HybridAIResult<T>> {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now()
   const isOffline = typeof navigator !== "undefined" && !navigator.onLine
-  const nanoState = await detectChromeGeminiNano()
 
   if (params.firebaseApp) {
     try {
       const ai = getAI(params.firebaseApp, { backend: new GoogleAIBackend() })
-      const preferOnDevice = params.routingMode === "prefer_on_device"
-      const hybridParams = {
-        model: "gemini-2.5-flash",
-        mode: preferOnDevice
-          ? InferenceMode.PREFER_ON_DEVICE
-          : InferenceMode.PREFER_IN_CLOUD,
-        generationConfig: {
-          responseMimeType: "application/json",
-          responseSchema: params.schema,
-          temperature: 0.35,
-        },
+      const mode =
+        params.routingMode === "prefer_on_device"
+          ? FirebaseInferenceMode.PREFER_ON_DEVICE
+          : FirebaseInferenceMode.PREFER_IN_CLOUD
+      const generationConfig: GenerationConfig = {
+        responseMimeType: "application/json",
+        responseSchema: params.schema,
+        temperature: 0.35,
+      }
+      const model = getGenerativeModel(ai, {
+        mode,
         inCloudParams: {
           model: "gemini-2.5-flash",
-          generationConfig: {
-            responseMimeType: "application/json",
-            responseSchema: params.schema,
-            temperature: 0.35,
-          },
+          generationConfig,
         },
         onDeviceParams: {
           promptOptions: {
             responseConstraint: params.schema,
           },
         },
-      } as unknown as ModelParams
-      const model = getGenerativeModel(ai, hybridParams)
+      })
 
       const result = await model.generateContent(params.prompt)
       const text = result.response.text()
@@ -123,20 +134,19 @@ async function runFirebaseHybridPrompt<T>(params: {
         18,
         Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0),
       )
-      const actualSource: InferenceSource =
-        preferOnDevice && (nanoState.available || isOffline) ? "on-device" : "cloud"
+      const ranOnDevice = result.response.inferenceSource === "on_device"
+      const actualSource: InferenceSource = ranOnDevice ? "on-device" : "cloud"
 
       return {
         data: parsed,
         telemetry: {
           source: actualSource,
           modeRequested: params.routingMode,
-          modelName:
-            actualSource === "on-device"
-              ? "Gemini Nano 4 (Firebase AI Logic On-Device)"
-              : "Gemini 2.5 Flash (Firebase AI Logic Cloud)",
+          modelName: ranOnDevice
+            ? "Gemini Nano (Firebase AI Logic On-Device)"
+            : "Gemini 2.5 Flash (Firebase AI Logic Cloud)",
           latencyMs,
-          offlineCapable: actualSource === "on-device",
+          offlineCapable: ranOnDevice,
           timestamp: new Date().toISOString(),
           detail: `firebase/ai (${params.routingMode})`,
         },
@@ -161,6 +171,7 @@ async function runFirebaseHybridPrompt<T>(params: {
           offlineCapable: true,
           timestamp: new Date().toISOString(),
           detail: err instanceof Error ? err.message : fallback.detail,
+          usedFallback: true,
         },
       }
     }
@@ -190,6 +201,7 @@ async function runFirebaseHybridPrompt<T>(params: {
       offlineCapable: source === "on-device",
       timestamp: new Date().toISOString(),
       detail: fallback.detail,
+      usedFallback: true,
     },
   }
 }
@@ -392,6 +404,171 @@ export async function generateCrossMediaMatches(
 
   return {
     data: res.data.matches,
+    telemetry: res.telemetry,
+  }
+}
+
+const SOUNDTRACK_FALLBACK_POOL: SoundtrackCandidate[] = [
+  {
+    title: "Music for 18 Musicians",
+    mediaType: "music",
+    creator: "Steve Reich",
+    matchScore: 97,
+    sharedVibes: ["minimalist-pulse", "immersive-focus", "slow-burn"],
+    reason: "Interlocking rhythmic cells build the world of the source piece brick by brick, mirroring its architectural momentum.",
+    listeningContext: "Opening chapters and early establishing scenes",
+    phase: "Opening",
+  },
+  {
+    title: "In Rainbows",
+    mediaType: "music",
+    creator: "Radiohead",
+    matchScore: 94,
+    sharedVibes: ["analog-warmth", "quiet-longing", "tactile-silence"],
+    reason: "Warm, human-scale textures that ease you into the emotional register of the source without overwhelming it.",
+    listeningContext: "First act, settling into the world",
+    phase: "Opening",
+  },
+  {
+    title: "Kind of Blue",
+    mediaType: "music",
+    creator: "Miles Davis",
+    matchScore: 92,
+    sharedVibes: ["measured", "late-night-cinema", "smoke-hued"],
+    reason: "Modal jazz spaciousness gives every beat of the source room to breathe.",
+    listeningContext: "Opening sequences, introductions",
+    phase: "Opening",
+  },
+  {
+    title: "The Downward Spiral",
+    mediaType: "music",
+    creator: "Nine Inch Nails",
+    matchScore: 91,
+    sharedVibes: ["industrial-dread", "kinetic", "atmospheric-tension"],
+    reason: "Compressed industrial tension that tracks the source's rising stakes and fraying nerves.",
+    listeningContext: "Escalating conflict, middle acts",
+    phase: "Tension",
+  },
+  {
+    title: "Mezzanine",
+    mediaType: "music",
+    creator: "Massive Attack",
+    matchScore: 90,
+    sharedVibes: ["noir-hum", "paranoia-bloom", "slow-burn"],
+    reason: "Bass-heavy trip-hop dread that thickens the atmosphere as alliances shift and motives blur.",
+    listeningContext: "Suspense threads, uneasy alliances",
+    phase: "Tension",
+  },
+  {
+    title: "Untrue",
+    mediaType: "music",
+    creator: "Burial",
+    matchScore: 88,
+    sharedVibes: ["rain-soaked", "neon-noir", "late-night-walk"],
+    reason: "Crackling, dislocated nocturnes for the source's most isolated, rain-slicked passages.",
+    listeningContext: "Late-night wandering, withheld truths",
+    phase: "Tension",
+  },
+  {
+    title: "Hurry Up, We're Dreaming",
+    mediaType: "music",
+    creator: "M83",
+    matchScore: 93,
+    sharedVibes: ["synth-catharsis", "youthful-vast", "climactic-swell"],
+    reason: "Towering synth crescendos engineered for the source's emotional peak and revelation scenes.",
+    listeningContext: "Climax, the moment everything breaks open",
+    phase: "Climax",
+  },
+  {
+    title: "Lift Your Skinny Fists Like Antennas to Heaven",
+    mediaType: "music",
+    creator: "Godspeed You! Black Emperor",
+    matchScore: 89,
+    sharedVibes: ["apocalyptic-crescendo", "desert-mysticism", "slow-burn"],
+    reason: "Post-rock surges that turn the source's climax into a sustained, world-sized wave.",
+    listeningContext: "Peak sequences, irreversible choices",
+    phase: "Climax",
+  },
+  {
+    title: "Random Access Memories",
+    mediaType: "music",
+    creator: "Daft Punk",
+    matchScore: 87,
+    sharedVibes: ["analog-gloss", "euphoric-release", "kinetic"],
+    reason: "Studio-polished release after long tension, scoring victory and aftermath in equal measure.",
+    listeningContext: "Crowning moments, celebration under lights",
+    phase: "Climax",
+  },
+  {
+    title: "Substrata",
+    mediaType: "music",
+    creator: "Biosphere",
+    matchScore: 92,
+    sharedVibes: ["cosmic-solitude", "slow-burn", "arctic-hush"],
+    reason: "Sub-zero ambient expanses for the quiet after the source's storm, when only reflection remains.",
+    listeningContext: "Falling action, lone aftermath",
+    phase: "Afterglow",
+  },
+  {
+    title: "Ambient 1: Music for Airports",
+    mediaType: "music",
+    creator: "Brian Eno",
+    matchScore: 90,
+    sharedVibes: ["weightless-ambient", "quiet-longing", "tactile-silence"],
+    reason: "Generative calm that lets the source's final images linger without forcing a resolution.",
+    listeningContext: "Closing chapters, end credits of the mind",
+    phase: "Afterglow",
+  },
+  {
+    title: "For Emma, Forever Ago",
+    mediaType: "music",
+    creator: "Bon Iver",
+    matchScore: 88,
+    sharedVibes: ["quiet-longing", "analog-warmth", "autumnal"],
+    reason: "Intimate, cabin-recorded tenderness that mirrors what the source leaves behind once it ends.",
+    listeningContext: "Final pages, closing scenes",
+    phase: "Afterglow",
+  },
+]
+
+/**
+ * Feature 2c: Full Soundtrack Score engine.
+ * Generates a complete narrative arc (Opening / Tension / Climax / Afterglow,
+ * 3 picks per phase, 12 total) of music for one film or book.
+ */
+export async function generateSoundtrackScore(
+  sourceItem: LibraryItem,
+  firebaseApp: FirebaseApp | null = null,
+  routingMode: HybridRoutingMode = "prefer_on_device",
+  tweakNote?: string,
+): Promise<HybridAIResult<SoundtrackCandidate[]>> {
+  const vibeList = sourceItem.vibeTags.join(", ")
+  const prompt = `You are the Soundtrack Score composer for Media Graph.
+Given the ${sourceItem.mediaType} "${sourceItem.title}" by ${sourceItem.creator} with vibes [${vibeList}], pacing "${sourceItem.pacing}", and mood "${sourceItem.moodSummary}", compose a complete companion soundtrack of exactly 12 music picks arranged as a narrative arc: 3 for "Opening" (world immersion), 3 for "Tension" (rising stakes), 3 for "Climax" (emotional peak), 3 for "Afterglow" (reflection and release).
+Each pick must be a real, well-known album or track by a real artist, chosen to match the emotional pacing and atmosphere of the source. Vary genres across the arc (ambient, electronic, jazz, post-rock, modern classical, soul) rather than repeating one style.${
+    tweakNote ? `\nSteering note from the listener: "${tweakNote}".` : ""
+  }`
+
+  const res = await runFirebaseHybridPrompt<{ matches: SoundtrackCandidate[] }>({
+    firebaseApp,
+    prompt,
+    schema: soundtrackScoreSchema,
+    routingMode,
+    fallbackFn: () => ({
+      data: { matches: SOUNDTRACK_FALLBACK_POOL },
+      simulatedSource: routingMode === "prefer_on_device" ? "on-device" : "cloud",
+      detail: "Offline Gemini Nano soundtrack arc synthesis",
+    }),
+  })
+
+  const phaseOrder: Record<string, number> = { Opening: 0, Tension: 1, Climax: 2, Afterglow: 3 }
+  const matches = (res.data.matches ?? [])
+    .filter((m) => m && typeof m.title === "string" && m.title.length > 0)
+    .slice(0, 14)
+    .sort((a, b) => (phaseOrder[a.phase] ?? 9) - (phaseOrder[b.phase] ?? 9) || b.matchScore - a.matchScore)
+
+  return {
+    data: matches,
     telemetry: res.telemetry,
   }
 }

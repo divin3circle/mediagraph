@@ -1,5 +1,4 @@
 export * from "./types"
 export * from "./schemas"
-export * from "./seedData"
 export * from "./graphEngine"
 export * from "./aiService"
