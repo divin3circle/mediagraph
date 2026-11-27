@@ -41,6 +41,7 @@ import { getQuotaState, type QuotaState } from "@/lib/dailyQuota"
 import { clearMediaGraphStorage, STORAGE_KEYS, writeStorageJson } from "@/lib/storage"
 import Ribbon from "@/components/ui/ribbon"
 import EmptyState from "@/components/ui/EmptyState"
+import WaitlistScreen from "@/components/auth/WaitlistScreen"
 import { ROOM_META, type SocialCircle } from "@/mock/circlesData"
 import { downloadProfileCard } from "./exportProfileCard"
 
@@ -93,7 +94,7 @@ function typeIcon(mediaType: MediaType) {
 
 export default function ProfilePage() {
   const router = useRouter()
-  const { user, profile, loading: authLoading, refreshProfile } = useAuth()
+  const { user, profile, loading: authLoading, access, refreshProfile } = useAuth()
   const { isDark } = useThemeMode()
   const { config, updateConfig, resetWorkspace } = useAppConfig()
   const { showToast } = useToast()
@@ -256,12 +257,16 @@ export default function ProfilePage() {
     showToast({ title: "Cleared local Vault, Playlists & Circles" })
   }
 
-  if (authLoading) {
+  if (authLoading || access === "loading") {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <Ribbon size={28} />
       </div>
     )
+  }
+
+  if (access === "pending") {
+    return <WaitlistScreen />
   }
 
   if (!user) {

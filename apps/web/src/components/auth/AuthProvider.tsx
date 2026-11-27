@@ -8,12 +8,14 @@ import {
   signOutUser,
   type AuthSessionUser,
 } from "@/lib/firebase"
-import { ensureUserProfile, getUserProfile, type UserProfile } from "@/lib/userProfile"
+import { ensureUserProfile, getUserProfile, type AccessStatus, type UserProfile } from "@/lib/userProfile"
+import { resolveAccess } from "@/lib/accessGate"
 
 export interface AuthContextValue {
   user: AuthSessionUser | null
   profile: UserProfile | null
   loading: boolean
+  access: AccessStatus | "loading"
   refreshProfile: () => Promise<UserProfile | null>
   signOut: () => Promise<void>
 }
@@ -24,15 +26,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthSessionUser | null>(null)
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
+  const [access, setAccess] = useState<AccessStatus | "loading">("loading")
 
   const syncUserProfile = useCallback(async (sessionUser: AuthSessionUser | null) => {
     if (!sessionUser) {
       setProfile(null)
+      setAccess("loading")
       return null
     }
     const existing = await getUserProfile(sessionUser.uid)
     const resolved = existing ?? (await ensureUserProfile(sessionUser))
     setProfile(resolved)
+    setAccess(await resolveAccess(sessionUser.uid, sessionUser.email, resolved))
     return resolved
   }, [])
 
@@ -86,10 +91,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await signOutUser()
     setUser(null)
     setProfile(null)
+    setAccess("loading")
   }, [])
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, refreshProfile, signOut }}>
+    <AuthContext.Provider value={{ user, profile, loading, access, refreshProfile, signOut }}>
       {children}
     </AuthContext.Provider>
   )

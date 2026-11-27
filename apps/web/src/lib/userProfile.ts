@@ -3,6 +3,8 @@ import type { HybridRoutingMode, LibraryItem, MediaType } from "@media-graph/sha
 import { getFirebaseServices, type AuthSessionUser } from "./firebase"
 import { readStorageJson, STORAGE_KEYS, writeStorageJson } from "./storage"
 
+export type AccessStatus = "granted" | "pending"
+
 export interface UserProfile {
   uid: string
   email: string | null
@@ -11,6 +13,7 @@ export interface UserProfile {
   bannerURL?: string | null
   bio?: string
   pinnedItemIds?: string[]
+  accessStatus?: AccessStatus
   onboardingCompleted: boolean
   plan: "explorer" | "pro" | "group"
   connectedPlatforms: string[]
