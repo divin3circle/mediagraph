@@ -21,13 +21,14 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Search,
   Share2,
   Sparkles,
   Sun,
   User,
   Users,
 } from "lucide-react"
-import { SEED_LIBRARY_ITEMS, type LibraryItem } from "@media-graph/shared"
+import type { LibraryItem } from "@media-graph/shared"
 import { NotchNav, type NotchItemData } from "@/components/ui/adaptive-notch-navigation-bar"
 import GlideSelect from "@/components/ui/GlideSelect"
 import Ribbon from "@/components/ui/ribbon"
@@ -35,7 +36,6 @@ import { useThemeMode } from "@/hooks/useThemeMode"
 import { useAppConfig } from "@/hooks/useAppConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useToast } from "@/components/ui/ToastProvider"
-import { updateUserProfile } from "@/lib/userProfile"
 import { readStorageJson, STORAGE_KEYS, writeStorageJson } from "@/lib/storage"
 import {
   computeSeedHash,
@@ -44,6 +44,11 @@ import {
   saveForYouEngagement,
   type ForYouCacheBundle,
 } from "@/lib/forYouCache"
+import {
+  DailyQuotaError,
+  QUOTA_DENIED_DESCRIPTION,
+  QUOTA_DENIED_TITLE,
+} from "@/lib/dailyQuota"
 import { generateForYouBundle } from "@/lib/forYouRouter"
 import {
   removeLibraryItem,
@@ -51,12 +56,12 @@ import {
   upsertLibraryItem,
   upsertPlaylist,
 } from "@/lib/vaultStore"
-import { FOR_YOU_ITEMS, type ForYouRecommendation } from "@/mock/forYouData"
+import type { ForYouRecommendation } from "@/mock/forYouData"
 import VaultView from "./VaultView"
 import SoundtracksView from "./SoundtracksView"
 import CirclesView from "./CirclesView"
 import BridgesView from "./BridgesView"
-import SettingsModal from "./SettingsModal"
+import QuickCaptureModal from "./QuickCaptureModal"
 
 export type { ForYouRecommendation }
 const DASHBOARD_NOTCH_ITEMS: NotchItemData[] = [
@@ -146,12 +151,12 @@ function ForYouBentoSkeleton() {
 export default function MediaGraphDashboard() {
   const router = useRouter()
   const queryClient = useQueryClient()
-  const { user, profile, loading: authLoading, refreshProfile, signOut } = useAuth()
+  const { user, profile, loading: authLoading, signOut } = useAuth()
   const { isDark: dark, toggleTheme } = useThemeMode()
   const { config, updateConfig, resetWorkspace } = useAppConfig()
   const { showToast: showHaloToast } = useToast()
   const [activeNavId, setActiveNavId] = useState<string>("foryou")
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [captureOpen, setCaptureOpen] = useState(false)
   const [workspaceVersion, setWorkspaceVersion] = useState(0)
   const [formatFilter, setFormatFilter] = useState<"all" | "movie" | "book" | "music">("all")
   const [currentIndex, setCurrentIndex] = useState<number>(0)
@@ -200,6 +205,17 @@ export default function MediaGraphDashboard() {
     showHaloToast({ title: msg, variant: "default" })
   }
 
+  useEffect(() => {
+    const handleQuickCaptureKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault()
+        setCaptureOpen((v) => !v)
+      }
+    }
+    window.addEventListener("keydown", handleQuickCaptureKey)
+    return () => window.removeEventListener("keydown", handleQuickCaptureKey)
+  }, [])
+
   const seedContext = useMemo(() => {
     const library = readStorageJson<LibraryItem[]>(STORAGE_KEYS.LIBRARY, [])
     const onboardingSeeds = library.filter((item) =>
@@ -238,11 +254,14 @@ export default function MediaGraphDashboard() {
           plan: profile?.plan ?? "explorer",
           routingMode: config.defaultRoutingMode,
         })
-      } catch {
+      } catch (err) {
+        if (err instanceof DailyQuotaError) {
+          showToast(`${QUOTA_DENIED_TITLE} - ${QUOTA_DENIED_DESCRIPTION}`)
+        }
         return {
           uid,
           seedHash: seedContext.seedHash,
-          items: FOR_YOU_ITEMS,
+          items: [],
           source: "fallback" as const,
           generatedAt: Date.now(),
         }
@@ -271,7 +290,11 @@ export default function MediaGraphDashboard() {
         showToast("Curated a fresh For You mix with Cloud AI")
       }
     },
-    onError: () => {
+    onError: (err) => {
+      if (err instanceof DailyQuotaError) {
+        showToast(`${QUOTA_DENIED_TITLE} - ${QUOTA_DENIED_DESCRIPTION}`)
+        return
+      }
       showToast("Could not refresh right now — keeping your cached picks")
     },
   })
@@ -293,13 +316,15 @@ export default function MediaGraphDashboard() {
     return byFormat.length > 0 ? byFormat : activeForYouPool
   }, [activeForYouPool, formatFilter, config.preferredFormats])
 
-  const activeItem = filteredItems[currentIndex % Math.max(1, filteredItems.length)] || FOR_YOU_ITEMS[0]
+  const activeItem = filteredItems[currentIndex % Math.max(1, filteredItems.length)] ?? null
 
   const handlePrev = () => {
+    if (filteredItems.length === 0) return
     setCurrentIndex((prev) => (prev - 1 + filteredItems.length) % filteredItems.length)
   }
 
   const handleNext = () => {
+    if (filteredItems.length === 0) return
     setCurrentIndex((prev) => (prev + 1) % filteredItems.length)
   }
 
@@ -398,7 +423,7 @@ export default function MediaGraphDashboard() {
 
   const handleAddComment = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!newComment.trim()) return
+    if (!activeItem || !newComment.trim()) return
     const nextComments = {
       ...commentsByItem,
       [activeItem.id]: [...(commentsByItem[activeItem.id] || []), newComment.trim()],
@@ -429,7 +454,7 @@ export default function MediaGraphDashboard() {
 
   const handleProfileAction = async (action: string) => {
     if (action === "settings") {
-      setSettingsOpen(true)
+      router.push("/profile")
     } else if (action === "pricing") {
       router.push("/pricing")
     } else if (action === "signout") {
@@ -440,6 +465,16 @@ export default function MediaGraphDashboard() {
 
   const RightContentSlot = (
     <div className="flex items-center gap-1.5 sm:gap-2 h-8.5">
+      <button
+        type="button"
+        onClick={() => setCaptureOpen(true)}
+        aria-label="Quick search"
+        className="flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-zinc-800 px-2.5 text-zinc-200 hover:bg-zinc-700 dark:bg-zinc-300 dark:text-zinc-900 transition-colors"
+      >
+        <Search className="size-3.5" />
+        <kbd className="hidden sm:inline-flex text-[10px] font-semibold leading-none">⌘K</kbd>
+      </button>
+
       <button
         type="button"
         onClick={toggleTheme}
@@ -483,11 +518,11 @@ export default function MediaGraphDashboard() {
     </div>
   )
 
-  const isLiked = likedIds.includes(activeItem.id)
-  const isBookmarked = bookmarkedIds.includes(activeItem.id)
-  const isInList = savedListIds.includes(activeItem.id)
-  const isPlaying = playingId === activeItem.id
-  const itemComments = commentsByItem[activeItem.id] || []
+  const isLiked = activeItem ? likedIds.includes(activeItem.id) : false
+  const isBookmarked = activeItem ? bookmarkedIds.includes(activeItem.id) : false
+  const isInList = activeItem ? savedListIds.includes(activeItem.id) : false
+  const isPlaying = activeItem ? playingId === activeItem.id : false
+  const itemComments = activeItem ? commentsByItem[activeItem.id] || [] : []
 
   return (
     <NotchNav
@@ -550,8 +585,10 @@ export default function MediaGraphDashboard() {
                   <Ribbon size={14} />
                   <span>Curating your personal taste graph…</span>
                 </>
-              ) : (
+              ) : activeItem ? (
                 <>• {activeItem.matchReason}</>
+              ) : (
+                <span>Save films, books & music to your Vault to start the curation</span>
               )}
             </span>
           </div>
@@ -989,38 +1026,7 @@ export default function MediaGraphDashboard() {
           </>
         )}
 
-        <SettingsModal
-          open={settingsOpen}
-          onClose={() => setSettingsOpen(false)}
-          displayName={profile?.displayName || user?.displayName || ""}
-          email={user?.email}
-          plan={profile?.plan ?? "explorer"}
-          onSaveDisplayName={async (name) => {
-            if (!user) return
-            await updateUserProfile(user.uid, { displayName: name })
-            await refreshProfile()
-            showToast(`Updated display name to ${name}`)
-          }}
-          config={config}
-          onUpdateConfig={(patch) => {
-            updateConfig(patch)
-            if (user) void updateUserProfile(user.uid, patch)
-          }}
-          onClearAllData={() => {
-            resetWorkspace()
-            writeStorageJson(STORAGE_KEYS.LIBRARY, [])
-            writeStorageJson(STORAGE_KEYS.PLAYLISTS, [])
-            writeStorageJson(STORAGE_KEYS.CIRCLES, [])
-            setWorkspaceVersion((v) => v + 1)
-            showToast("Cleared local Vault, Playlists & Circles")
-          }}
-          onRestoreDemoData={() => {
-            resetWorkspace()
-            writeStorageJson(STORAGE_KEYS.LIBRARY, SEED_LIBRARY_ITEMS)
-            setWorkspaceVersion((v) => v + 1)
-            showToast("Restored default seed library & circles")
-          }}
-        />
+        <QuickCaptureModal open={captureOpen} onClose={() => setCaptureOpen(false)} />
         </div>
       </div>
     </NotchNav>

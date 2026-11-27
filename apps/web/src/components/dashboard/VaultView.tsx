@@ -1,16 +1,18 @@
 "use client"
 
-import React, { useEffect, useMemo, useRef, useState } from "react"
+import React, { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { AnimatePresence, motion } from "framer-motion"
 import {
   ArrowUpRight,
   BookmarkPlus,
   Check,
+  Hash,
   LayoutGrid,
   ListMusic,
   Network,
   Pause,
+  Pin,
   Play,
   Plus,
   Search,
@@ -22,15 +24,28 @@ import {
   buildTasteEdges,
   extractMediaFromRawInput,
   parseNaturalMoodSearch,
-  SEED_LIBRARY_ITEMS,
   type LibraryItem,
   type MoodFilterQuery,
+  type TasteEdge,
 } from "@media-graph/shared"
 import { getFirebaseServices } from "@/lib/firebase"
 import { useAuth } from "@/hooks/useAuth"
+import { useAudioPlayer } from "@/components/player/AudioPlayerProvider"
+import { useToast } from "@/components/ui/ToastProvider"
+import { useQuery } from "@tanstack/react-query"
+import type { ResolvedLink, ResolveFailureReason } from "@/app/api/resolve-link/route"
+import {
+  buildGhostNodes,
+  buildSemanticEdges,
+  ensureLibraryEmbeddings,
+  layoutTasteGraph,
+  type GhostGraphNode,
+  type SemanticEdge,
+} from "@/lib/tasteGraphEngine"
+import { generateBridgeNote } from "@/lib/onDeviceNano"
+import type { ForYouCacheBundle } from "@/lib/forYouCache"
 import {
   removeLibraryItem,
-  SEED_PLAYLISTS,
   subscribeLibrary,
   subscribePlaylists,
   upsertLibraryItem,
@@ -38,10 +53,13 @@ import {
   type PlaylistTrack,
   type VaultPlaylist,
 } from "@/lib/vaultStore"
+import { updateUserProfile } from "@/lib/userProfile"
+import { fetchItunesSongs } from "@/lib/itunesPreviewCache"
 import Antigravity from "@/components/ui/Antigravity"
 import AccordionGallery from "@/components/ui/AccordionGallery"
 import DecayCard from "@/components/ui/DecayCard"
 import GradualBlur from "@/components/ui/GradualBlur"
+import Ribbon from "@/components/ui/ribbon"
 import SwipeRow from "@/components/ui/SwipeRow"
 
 export type { PlaylistTrack, VaultPlaylist }
@@ -65,9 +83,43 @@ function formatDurationMs(ms?: number): string {
   return `${mins}:${secs.toString().padStart(2, "0")}`
 }
 
+const CAPTURE_FAILURE_COPY: Record<
+  ResolveFailureReason,
+  { title: (site: string) => string; description: (site: string) => string }
+> = {
+  invalid_url: {
+    title: () => "That link doesn't look valid",
+    description: () => "Check the URL and try again, or paste the title and creator instead.",
+  },
+  blocked_host: {
+    title: () => "That link can't be opened",
+    description: () => "Only public web links can be captured. Paste the title and creator instead.",
+  },
+  unsupported: {
+    title: (site) => `This ${site} link isn't supported yet`,
+    description: () => "Paste the title and creator instead and we'll extract the vibes and tags.",
+  },
+  unreachable: {
+    title: (site) => `Couldn't reach ${site}`,
+    description: () => "The site didn't respond or refused the request. Paste the title and creator instead.",
+  },
+  bot_blocked: {
+    title: (site) => `${site} blocked the lookup`,
+    description: () => "The site refused automated access. Paste the title and creator instead and we'll tag it.",
+  },
+  no_metadata: {
+    title: (site) => `${site} didn't share any details`,
+    description: () => "No readable title or artwork on that page. Paste the title and creator instead.",
+  },
+  not_found: {
+    title: () => "Couldn't find that item",
+    description: () => "The link may be region-locked or removed. Paste the title and creator instead.",
+  },
+}
+
 export default function VaultView({ onNotify }: VaultViewProps) {
-  const { user } = useAuth()
-  const [library, setLibrary] = useState<LibraryItem[]>(SEED_LIBRARY_ITEMS)
+  const { user, profile, refreshProfile } = useAuth()
+  const [library, setLibrary] = useState<LibraryItem[]>([])
   const [collectionTab, setCollectionTab] = useState<CollectionTab>("all")
   const [viewMode, setViewMode] = useState<"grid" | "graph">("grid")
 
@@ -75,6 +127,8 @@ export default function VaultView({ onNotify }: VaultViewProps) {
   const [captureModalOpen, setCaptureModalOpen] = useState(false)
   const [moodModalOpen, setMoodModalOpen] = useState(false)
   const [inspectedItem, setInspectedItem] = useState<LibraryItem | null>(null)
+  const [inspectedGhost, setInspectedGhost] = useState<GhostGraphNode | null>(null)
+  const [bridgeNote, setBridgeNote] = useState<{ text: string; ai: boolean } | null>(null)
 
   // Smart Capture state
   const [captureInput, setCaptureInput] = useState("")
@@ -92,14 +146,30 @@ export default function VaultView({ onNotify }: VaultViewProps) {
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
 
   // Playlists state (collections of songs)
-  const [playlists, setPlaylists] = useState<VaultPlaylist[]>(SEED_PLAYLISTS)
+  const [playlists, setPlaylists] = useState<VaultPlaylist[]>([])
   const [activePlaylist, setActivePlaylist] = useState<VaultPlaylist | null>(null)
   const [newPlaylistOpen, setNewPlaylistOpen] = useState(false)
   const [newPlaylistName, setNewPlaylistName] = useState("")
-  const [playingTrackId, setPlayingTrackId] = useState<string | null>(null)
   const [newTrackTitle, setNewTrackTitle] = useState("")
   const [newTrackArtist, setNewTrackArtist] = useState("")
-  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const { toggleTrack, isActive } = useAudioPlayer()
+  const { showToast } = useToast()
+  const pinnedIds = profile?.pinnedItemIds ?? []
+  const isInspectedPinned = inspectedItem ? pinnedIds.includes(inspectedItem.id) : false
+
+  const handleTogglePin = async (item: LibraryItem) => {
+    if (!user?.uid) return
+    const next = pinnedIds.includes(item.id)
+      ? pinnedIds.filter((id) => id !== item.id)
+      : [...pinnedIds, item.id]
+    await updateUserProfile(user.uid, { pinnedItemIds: next })
+    await refreshProfile()
+    showToast({
+      title: pinnedIds.includes(item.id)
+        ? `Unpinned "${item.title}"`
+        : `Pinned "${item.title}" to your profile`,
+    })
+  }
 
   useEffect(() => {
     const unsubLib = subscribeLibrary(user?.uid, setLibrary)
@@ -107,51 +177,18 @@ export default function VaultView({ onNotify }: VaultViewProps) {
     return () => {
       unsubLib()
       unsubPl()
-      if (audioRef.current) {
-        audioRef.current.pause()
-        audioRef.current = null
-      }
     }
   }, [user?.uid])
 
-  const handleTogglePlayTrack = async (track: PlaylistTrack) => {
-    if (playingTrackId === track.id) {
-      audioRef.current?.pause()
-      setPlayingTrackId(null)
-      return
-    }
-
-    let previewUrl = track.previewUrl
-    if (!previewUrl) {
-      try {
-        const res = await fetch(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(`${track.title} ${track.artist}`)}&media=music&entity=song&limit=1`,
-        )
-        if (res.ok) {
-          const data = (await res.json()) as {
-            results?: Array<{ previewUrl?: string }>
-          }
-          previewUrl = data.results?.[0]?.previewUrl
-        }
-      } catch {}
-    }
-
-    if (audioRef.current) {
-      audioRef.current.pause()
-      audioRef.current = null
-    }
-
-    if (previewUrl) {
-      const audio = new Audio(previewUrl)
-      audio.onended = () => setPlayingTrackId(null)
-      audioRef.current = audio
-      void audio.play().catch(() => {})
-      setPlayingTrackId(track.id)
-      onNotify(`▶ Playing preview: "${track.title}" by ${track.artist}`)
-    } else {
-      setPlayingTrackId(track.id)
-      onNotify(`▶ Playing "${track.title}" by ${track.artist}`)
-    }
+  const handleTogglePlayTrack = (track: PlaylistTrack) => {
+    toggleTrack({
+      id: track.id,
+      title: track.title,
+      artist: track.artist,
+      coverUrl: track.coverUrl,
+      duration: track.duration,
+      previewUrl: track.previewUrl,
+    })
   }
 
   const handleCreatePlaylist = (e: React.FormEvent) => {
@@ -193,28 +230,14 @@ export default function VaultView({ onNotify }: VaultViewProps) {
     let artist = queryArtist || "Featured Artist"
     let previewUrl: string | undefined
 
-    try {
-      const res = await fetch(
-        `https://itunes.apple.com/search?term=${encodeURIComponent(`${queryTitle} ${queryArtist}`.trim())}&media=music&entity=song&limit=1`,
-      )
-      if (res.ok) {
-        const data = (await res.json()) as {
-          results?: Array<{
-            artworkUrl100?: string
-            artistName?: string
-            trackTimeMillis?: number
-            previewUrl?: string
-          }>
-        }
-        const hit = data.results?.[0]
-        if (hit) {
-          if (hit.artworkUrl100) coverUrl = hit.artworkUrl100.replace("100x100bb", "600x600bb")
-          if (hit.artistName && !queryArtist) artist = hit.artistName
-          if (hit.trackTimeMillis) duration = formatDurationMs(hit.trackTimeMillis)
-          if (hit.previewUrl) previewUrl = hit.previewUrl
-        }
-      }
-    } catch {}
+    const hits = await fetchItunesSongs(`${queryTitle} ${queryArtist}`.trim(), 1)
+    const hit = hits[0]
+    if (hit) {
+      if (hit.artworkUrl100) coverUrl = hit.artworkUrl100.replace("100x100bb", "600x600bb")
+      if (hit.artistName && !queryArtist) artist = hit.artistName
+      if (hit.trackTimeMillis) duration = formatDurationMs(hit.trackTimeMillis)
+      if (hit.previewUrl) previewUrl = hit.previewUrl
+    }
 
     const track: PlaylistTrack = {
       id: "tr-" + Date.now(),
@@ -249,21 +272,114 @@ export default function VaultView({ onNotify }: VaultViewProps) {
     if (!captureInput.trim() || capturing) return
     setCapturing(true)
     try {
-      const { app } = getFirebaseServices()
-      const res = await extractMediaFromRawInput(captureInput, app, "prefer_on_device")
+      const urlMatch = captureInput.match(/https?:\/\/[^\s]+/i)
+      let resolved: ResolvedLink | null = null
+      let slugHint: string | undefined
+      let failReason: ResolveFailureReason | undefined
+      if (urlMatch && (typeof navigator === "undefined" || navigator.onLine)) {
+        try {
+          const resolveRes = await fetch(
+            `/api/resolve-link?url=${encodeURIComponent(urlMatch[0])}`,
+          )
+          if (resolveRes.ok) {
+            const data = (await resolveRes.json()) as ResolvedLink
+            if (data.resolved) resolved = data
+            else {
+              slugHint = data.slugHint
+              failReason = data.reason
+            }
+          } else {
+            const data = (await resolveRes.json().catch(() => null)) as ResolvedLink | null
+            failReason = data?.reason ?? "unreachable"
+          }
+        } catch {
+          failReason = "unreachable"
+        }
+      }
 
-      let coverUrl = DEFAULT_MEDIA_COVER
-      let canonicalId = `${res.data.mediaType}:${res.data.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
+      if (urlMatch && !resolved) {
+        const textBeyondUrl = captureInput.replace(/https?:\/\/[^\s]+/gi, "").trim()
+        const usableWords = textBeyondUrl.split(/\s+/).filter((w) => w.length > 1).length
+        if (!slugHint && usableWords < 3) {
+          let site = "that site"
+          try {
+            site = new URL(urlMatch[0]).hostname.replace(/^www\./, "")
+          } catch {}
+          const copy =
+            CAPTURE_FAILURE_COPY[failReason ?? "unreachable"] ??
+            CAPTURE_FAILURE_COPY.unreachable
+          showToast({
+            title: copy.title(site),
+            description: copy.description(site),
+            variant: "destructive",
+          })
+          return
+        }
+      }
+
+      if (resolved?.tracks && resolved.tracks.length > 1) {
+        if (playlists.some((p) => p.name.toLowerCase() === resolved.title.toLowerCase())) {
+          onNotify(`"${resolved.title}" is already in your playlists`)
+          setCaptureInput("")
+          setCaptureModalOpen(false)
+          return
+        }
+        const now = Date.now()
+        const imported: VaultPlaylist = {
+          id: `pl-import-${now}`,
+          name: resolved.title,
+          description: resolved.description ?? `Imported from ${resolved.siteName}`,
+          vibeTag: "imported",
+          tracks: resolved.tracks.map((t, idx) => ({
+            id: `tr-import-${now}-${idx}`,
+            title: t.title,
+            artist: t.artist,
+            duration: formatDurationMs(t.durationMs),
+            coverUrl: resolved.image ?? DEFAULT_MUSIC_COVER,
+            previewUrl: t.previewUrl,
+          })),
+        }
+        setPlaylists([imported, ...playlists])
+        void upsertPlaylist(user?.uid, imported)
+        setCaptureInput("")
+        setCaptureModalOpen(false)
+        onNotify(`Imported ${imported.tracks.length} tracks from "${imported.name}"`)
+        return
+      }
+
+      const llmInput = resolved
+        ? `${resolved.title}${resolved.creator ? ` by ${resolved.creator}` : ""} (${resolved.siteName})${resolved.description ? ` - ${resolved.description}` : ""}`
+        : slugHint
+          ? `${captureInput} (title hint from link: ${slugHint})`
+          : captureInput
+      const { app } = getFirebaseServices()
+      const res = await extractMediaFromRawInput(llmInput, app, "prefer_on_device")
+
+      const mediaType = resolved?.mediaTypeHint ?? res.data.mediaType
+      const resolvedTitle = resolved?.title ?? ""
+      const title =
+        resolvedTitle && resolvedTitle.length <= 60
+          ? resolvedTitle
+          : res.data.title || resolvedTitle
+      let creator = resolved?.creator ?? res.data.creator
+
+      let coverUrl = resolved?.image ?? DEFAULT_MEDIA_COVER
+      let canonicalId = `${mediaType}:${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
 
       if (typeof navigator === "undefined" || navigator.onLine) {
         try {
           const enrichRes = await fetch(
-            `/api/enrich?title=${encodeURIComponent(res.data.title)}&mediaType=${encodeURIComponent(res.data.mediaType)}`,
+            `/api/enrich?title=${encodeURIComponent(title)}&mediaType=${encodeURIComponent(mediaType)}`,
           )
           if (enrichRes.ok) {
-            const enriched = (await enrichRes.json()) as { coverUrl?: string; canonicalId?: string }
-            if (enriched.coverUrl) coverUrl = enriched.coverUrl
+            const enriched = (await enrichRes.json()) as {
+              coverUrl?: string
+              canonicalId?: string
+              creator?: string
+            }
+            if (!resolved?.image && enriched.coverUrl) coverUrl = enriched.coverUrl
             if (enriched.canonicalId) canonicalId = enriched.canonicalId
+            if (!resolved?.creator && enriched.creator) creator = enriched.creator
           }
         } catch {
           // Offline fallback cover
@@ -272,10 +388,15 @@ export default function VaultView({ onNotify }: VaultViewProps) {
 
       const newItem: LibraryItem = {
         ...res.data,
+        title,
+        creator,
+        mediaType,
         id: "item-" + Date.now(),
         canonicalId,
         coverUrl,
-        curatorNote: "Saved to personal Taste Vault",
+        curatorNote: resolved
+          ? `Captured from ${resolved.siteName}`
+          : "Saved to personal Taste Vault",
         inferenceSource: res.telemetry.source,
         latencyMs: res.telemetry.latencyMs,
         createdAt: Date.now(),
@@ -325,41 +446,134 @@ export default function VaultView({ onNotify }: VaultViewProps) {
     onNotify(`Removed "${title}" from My Vault`)
   }
 
-  const edges = useMemo(() => buildTasteEdges(library), [library])
+  const uid = user?.uid ?? "guest"
+  const { data: forYouBundle } = useQuery<ForYouCacheBundle | null>({
+    queryKey: ["for-you", uid],
+    queryFn: () => null,
+    enabled: false,
+    staleTime: Infinity,
+  })
+
+  const tagEdges = useMemo(() => buildTasteEdges(library), [library])
+  const [semanticGraph, setSemanticGraph] = useState<{
+    edges: SemanticEdge[]
+    ghosts: GhostGraphNode[]
+  } | null>(null)
+  const [graphReady, setGraphReady] = useState(false)
+  const [embedProgress, setEmbedProgress] = useState<{ done: number; total: number } | null>(
+    null,
+  )
+
+  useEffect(() => {
+    let active = true
+    const recs = forYouBundle?.items ?? []
+    void (async () => {
+      const embeddings = await ensureLibraryEmbeddings(library, (done, total) => {
+        if (active) setEmbedProgress({ done, total })
+      })
+      if (!active) return
+      const semanticEdges = buildSemanticEdges(library, embeddings)
+      const ghosts = await buildGhostNodes(recs, library, embeddings)
+      if (!active) return
+      setSemanticGraph({ edges: semanticEdges, ghosts })
+      setGraphReady(true)
+    })()
+    return () => {
+      active = false
+    }
+  }, [library, forYouBundle])
+
+  const edges: Array<TasteEdge | SemanticEdge> = semanticGraph?.edges ?? tagEdges
 
   const filteredItems = useMemo(() => {
-    return library.filter((item) => {
+    const byTab = (item: LibraryItem) => {
       if (collectionTab === "watchlist" && item.mediaType !== "movie") return false
       if (collectionTab === "reading_list" && item.mediaType !== "book") return false
       if (collectionTab === "playlists" && item.mediaType !== "music") return false
-
-      if (parsedMood) {
-        const matchesType = parsedMood.targetMediaTypes.includes(item.mediaType)
-        const matchesVibe = item.vibeTags.some((t) =>
-          parsedMood.requiredVibes.includes(t.toLowerCase()),
-        )
-        if (!matchesType && !matchesVibe) return false
-      }
       return true
-    })
-  }, [library, collectionTab, parsedMood])
+    }
 
-  // Compute clean 2D coordinates for spherical nodes
-  const graphNodes = useMemo(() => {
-    const coords = new Map<string, { x: number; y: number }>()
-    const items = filteredItems
-    const count = items.length || 1
-    items.forEach((item, idx) => {
-      const angle = (idx / count) * Math.PI * 2 - Math.PI / 2
-      const radiusX = idx % 2 === 0 ? 34 : 21
-      const radiusY = idx % 2 === 0 ? 33 : 20
-      coords.set(item.id, {
-        x: 50 + Math.cos(angle) * radiusX,
-        y: 50 + Math.sin(angle) * radiusY,
-      })
+    if (!parsedMood) return library.filter(byTab)
+
+    const allTypes = parsedMood.targetMediaTypes.length >= 3
+    const norm = (s: string) => s.toLowerCase().replace(/[-_]/g, " ")
+    const queryKeywords = norm(moodQuery)
+      .split(/[^a-z]+/)
+      .filter((w) => w.length > 3)
+
+    const scored = library.filter(byTab).map((item) => {
+      if (!allTypes && !parsedMood.targetMediaTypes.includes(item.mediaType)) {
+        return { item, score: -1 }
+      }
+      const haystack = norm(
+        `${item.title} ${item.creator} ${item.moodSummary} ${item.curatorNote} ${item.vibeTags.join(" ")}`,
+      )
+      if (parsedMood.excludedElements.some((x) => x && haystack.includes(norm(x)))) {
+        return { item, score: -1 }
+      }
+      let score = 0
+      for (const vibe of parsedMood.requiredVibes) {
+        const v = norm(vibe)
+        if (item.vibeTags.some((t) => norm(t).includes(v) || v.includes(norm(t)))) {
+          score += 2
+        } else if (haystack.includes(v)) {
+          score += 1
+        }
+      }
+      if (parsedMood.pacingPreference && item.pacing === parsedMood.pacingPreference) {
+        score += 1
+      }
+      for (const kw of queryKeywords) {
+        if (haystack.includes(kw)) score += 1
+      }
+      return { item, score }
     })
-    return coords
-  }, [filteredItems])
+
+    const matched = scored.filter((s) => s.score > 0).sort((a, b) => b.score - a.score)
+    if (matched.length > 0) return matched.map((s) => s.item)
+    return library.filter(
+      (item) =>
+        byTab(item) && (allTypes || parsedMood.targetMediaTypes.includes(item.mediaType)),
+    )
+  }, [library, collectionTab, parsedMood, moodQuery])
+
+  // Ghost (AI-recommended) nodes attach to visible library items only
+  const ghosts = useMemo(() => {
+    const visible = new Set(filteredItems.map((i) => i.id))
+    return (semanticGraph?.ghosts ?? []).filter((g) =>
+      g.attachTo.some((a) => visible.has(a.itemId)),
+    )
+  }, [semanticGraph, filteredItems])
+
+  const ghostEdges = useMemo(
+    () =>
+      ghosts.flatMap((g) =>
+        g.attachTo.map((a) => ({
+          id: `${g.id}__${a.itemId}`,
+          sourceId: g.id,
+          targetId: a.itemId,
+          sharedVibes: [] as string[],
+          similarity: a.similarity,
+          weight: a.similarity,
+        })),
+      ),
+    [ghosts],
+  )
+
+  // Force-directed layout: position encodes relatedness, stable per node set
+  const graphNodes = useMemo(() => {
+    const ids = [...filteredItems.map((i) => i.id), ...ghosts.map((g) => g.id)]
+    return layoutTasteGraph(ids, [...edges, ...ghostEdges])
+  }, [filteredItems, ghosts, edges, ghostEdges])
+
+  const nodeDegree = useMemo(() => {
+    const deg = new Map<string, number>()
+    for (const e of [...edges, ...ghostEdges]) {
+      deg.set(e.sourceId, (deg.get(e.sourceId) ?? 0) + 1)
+      deg.set(e.targetId, (deg.get(e.targetId) ?? 0) + 1)
+    }
+    return deg
+  }, [edges, ghostEdges])
 
   const inspectedBridges = useMemo(() => {
     if (!inspectedItem) return []
@@ -373,6 +587,60 @@ export default function VaultView({ onNotify }: VaultViewProps) {
       })
       .filter(Boolean) as Array<{ edge: (typeof edges)[number]; other: LibraryItem }>
   }, [inspectedItem, edges, library])
+
+  useEffect(() => {
+    const top = inspectedBridges[0]
+    if (!inspectedItem || !top) {
+      setBridgeNote(null)
+      return
+    }
+    const similarity = "similarity" in top.edge ? top.edge.similarity : 0.6
+    const fallback =
+      top.edge.sharedVibes.length > 0
+        ? `Connected by ${top.edge.sharedVibes
+            .slice(0, 3)
+            .map((v) => `#${v}`)
+            .join(" ")}`
+        : `Atmospheric match - ${Math.round(similarity * 100)}% wavelength overlap`
+    setBridgeNote({ text: fallback, ai: false })
+    let active = true
+    void generateBridgeNote({
+      aTitle: inspectedItem.title,
+      aCreator: inspectedItem.creator,
+      aType: inspectedItem.mediaType,
+      bTitle: top.other.title,
+      bCreator: top.other.creator,
+      bType: top.other.mediaType,
+      sharedVibes: top.edge.sharedVibes,
+    }).then((note) => {
+      if (active && note) setBridgeNote({ text: note, ai: true })
+    })
+    return () => {
+      active = false
+    }
+  }, [inspectedItem, inspectedBridges])
+
+  const handleAddGhostToVault = (ghost: GhostGraphNode) => {
+    const rec = ghost.rec
+    const item: LibraryItem = {
+      id: `vault-${rec.id}`,
+      canonicalId: rec.id,
+      title: rec.title,
+      creator: rec.creatorName,
+      mediaType: rec.mediaType,
+      coverUrl: rec.heroImage,
+      vibeTags: [rec.eyebrow.toLowerCase(), "for-you"],
+      moodSummary: rec.synopsis,
+      curatorNote: rec.matchReason,
+      pacing: "measured",
+      inferenceSource: "cloud",
+      createdAt: Date.now(),
+    }
+    setLibrary([item, ...library])
+    void upsertLibraryItem(user?.uid, item)
+    setInspectedGhost(null)
+    onNotify(`Added "${rec.title}" to your Vault`)
+  }
 
   return (
     <div className="w-full flex flex-col gap-5 pb-6">
@@ -630,6 +898,32 @@ export default function VaultView({ onNotify }: VaultViewProps) {
             />
           </div>
 
+          <AnimatePresence mode="wait">
+            {!graphReady ? (
+              <motion.div
+                key="graph-loader"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, transition: { duration: 0.35 } }}
+                className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3"
+              >
+                <Ribbon size={28} />
+                <div className="text-xs font-medium text-muted-foreground">
+                  Mapping your taste graph...
+                </div>
+                {embedProgress && embedProgress.total > 0 && (
+                  <div className="text-[10px] text-muted-foreground/70 tabular-nums">
+                    Embedding {embedProgress.done} of {embedProgress.total} items
+                  </div>
+                )}
+              </motion.div>
+            ) : (
+              <motion.div
+                key="graph-content"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1, transition: { duration: 0.55 } }}
+                className="absolute inset-0"
+              >
           {/* Connecting Taste Edge Lines */}
           <svg className="absolute inset-0 w-full h-full pointer-events-none">
             {edges.map((edge) => {
@@ -650,6 +944,28 @@ export default function VaultView({ onNotify }: VaultViewProps) {
                     isHighlighted ? "text-foreground/75" : "text-foreground/15"
                   }
                   strokeWidth={isHighlighted ? 2 : 1}
+                />
+              )
+            })}
+            {ghostEdges.map((edge) => {
+              const a = graphNodes.get(edge.sourceId)
+              const b = graphNodes.get(edge.targetId)
+              if (!a || !b) return null
+              const isHighlighted =
+                hoveredNodeId === edge.sourceId || hoveredNodeId === edge.targetId
+              return (
+                <line
+                  key={edge.id}
+                  x1={`${a.x}%`}
+                  y1={`${a.y}%`}
+                  x2={`${b.x}%`}
+                  y2={`${b.y}%`}
+                  stroke="currentColor"
+                  strokeDasharray="5 5"
+                  className={
+                    isHighlighted ? "text-[#10b981]/80" : "text-[#10b981]/25"
+                  }
+                  strokeWidth={isHighlighted ? 2 : 1.2}
                 />
               )
             })}
@@ -730,7 +1046,7 @@ export default function VaultView({ onNotify }: VaultViewProps) {
                   )}
                 </AnimatePresence>
 
-                {/* Spherical Media Orb */}
+                {/* Spherical Media Orb (size scales with connection count) */}
                 <motion.button
                   type="button"
                   whileHover={{ scale: 1.18 }}
@@ -740,7 +1056,11 @@ export default function VaultView({ onNotify }: VaultViewProps) {
                     setEditingNote(item.curatorNote)
                   }}
                   aria-label={item.title}
-                  className={`size-14 sm:size-16 rounded-full overflow-hidden border-2 shadow-lg cursor-pointer transition-shadow ${
+                  style={{
+                    width: 46 + Math.min(nodeDegree.get(item.id) ?? 0, 6) * 5,
+                    height: 46 + Math.min(nodeDegree.get(item.id) ?? 0, 6) * 5,
+                  }}
+                  className={`rounded-full overflow-hidden border-2 shadow-lg cursor-pointer transition-shadow ${
                     isHovered
                       ? "border-foreground ring-4 ring-foreground/20"
                       : "border-background"
@@ -755,8 +1075,175 @@ export default function VaultView({ onNotify }: VaultViewProps) {
               </div>
             )
           })}
+
+          {/* Ghost Nodes: AI recommendations attached to your taste */}
+          {ghosts.map((ghost) => {
+            const pos = graphNodes.get(ghost.id)
+            if (!pos) return null
+            const isHovered = hoveredNodeId === ghost.id
+            const placeBelow = pos.y < 38
+            const alignClass =
+              pos.x < 22
+                ? "left-0 translate-x-0"
+                : pos.x > 78
+                  ? "right-0 left-auto translate-x-0"
+                  : "left-1/2 -translate-x-1/2"
+            return (
+              <div
+                key={ghost.id}
+                style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 ${
+                  isHovered ? "z-30" : "z-10"
+                }`}
+                onMouseEnter={() => setHoveredNodeId(ghost.id)}
+                onMouseLeave={() => setHoveredNodeId((prev) => (prev === ghost.id ? null : prev))}
+              >
+                <AnimatePresence>
+                  {isHovered && (
+                    <motion.div
+                      initial={{ opacity: 0, y: placeBelow ? -10 : 10, scale: 0.9 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: placeBelow ? -6 : 6, scale: 0.9 }}
+                      transition={{ type: "spring", stiffness: 420, damping: 28 }}
+                      className={`pointer-events-none absolute ${
+                        placeBelow ? "top-full mt-3" : "bottom-full mb-3"
+                      } ${alignClass}`}
+                    >
+                      <div className="w-52 rounded-2xl border border-[#10b981]/40 bg-card/95 backdrop-blur-xl p-3 shadow-2xl">
+                        <div className="flex items-center gap-1.5 text-[9.5px] font-bold uppercase tracking-wider text-[#10b981]">
+                          <Sparkles className="size-3" />
+                          <span>For You Discovery</span>
+                        </div>
+                        <div className="text-sm font-semibold leading-tight mt-1 truncate">
+                          {ghost.rec.title}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground truncate">
+                          {ghost.rec.creatorName}
+                        </div>
+                        <div className="text-[10.5px] text-muted-foreground mt-1.5 line-clamp-2">
+                          {ghost.rec.matchReason}
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.18 }}
+                  whileTap={{ scale: 0.95 }}
+                  onClick={() => setInspectedGhost(ghost)}
+                  aria-label={`Discover ${ghost.rec.title}`}
+                  className={`size-12 rounded-full overflow-hidden border-2 border-dashed shadow-lg cursor-pointer opacity-85 transition-opacity hover:opacity-100 ${
+                    isHovered ? "border-[#10b981] ring-4 ring-[#10b981]/20" : "border-[#10b981]/60"
+                  }`}
+                >
+                  <img
+                    src={ghost.rec.heroImage}
+                    alt={ghost.rec.title}
+                    className="w-full h-full object-cover"
+                  />
+                </motion.button>
+              </div>
+            )
+          })}
+
+          {/* Legend: what links mean and why some nodes stand alone */}
+          <div className="absolute bottom-3 left-4 right-4 z-20 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-muted-foreground/80 pointer-events-none">
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block w-4 h-px bg-foreground/40" />
+              Resonance link
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block w-4 border-t border-dashed border-[#10b981]/70" />
+              For You discovery
+            </span>
+            <span className="hidden sm:inline">
+              Nodes link when mood, pacing and atmosphere genuinely overlap - solo nodes are one-of-a-kind in your vault so far
+            </span>
+          </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       )}
+
+      {/* ================================================================= */}
+      {/* GHOST DISCOVERY INSPECTOR: AI RECOMMENDATION PREVIEW              */}
+      {/* ================================================================= */}
+      <AnimatePresence>
+        {inspectedGhost && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-md"
+            onClick={() => setInspectedGhost(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 12 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-[28px] border border-border bg-card p-6 shadow-2xl"
+            >
+              <div className="flex items-start gap-4">
+                <img
+                  src={inspectedGhost.rec.heroImage}
+                  alt={inspectedGhost.rec.title}
+                  className="size-24 rounded-2xl object-cover border-2 border-dashed border-[#10b981]/60"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#10b981]">
+                    <Sparkles className="size-3" />
+                    <span>For You Discovery · {inspectedGhost.rec.mediaType}</span>
+                  </div>
+                  <h2 className="text-lg font-semibold leading-tight mt-1">
+                    {inspectedGhost.rec.title}
+                  </h2>
+                  <p className="text-xs text-muted-foreground truncate mt-0.5">
+                    {inspectedGhost.rec.creatorName}
+                  </p>
+                  <div className="flex items-center gap-1.5 mt-2">
+                    <span className="px-2 py-0.5 rounded-full bg-[#10b981]/15 text-[#10b981] text-[10px] font-bold">
+                      {inspectedGhost.rec.aiMatchPercent}% Match
+                    </span>
+                    <span className="text-[10px] text-muted-foreground">
+                      sits near{" "}
+                      {inspectedGhost.attachTo
+                        .map((a) => library.find((i) => i.id === a.itemId)?.title)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((t) => `"${t}"`)
+                        .join(" and ")}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectedGhost(null)}
+                  className="size-8 rounded-full hover:bg-secondary flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+
+              <p className="text-xs text-muted-foreground leading-relaxed mt-4">
+                {inspectedGhost.rec.matchReason}
+              </p>
+
+              <button
+                type="button"
+                onClick={() => handleAddGhostToVault(inspectedGhost)}
+                className="mt-5 w-full h-10 rounded-full bg-foreground text-background text-xs font-semibold flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                <BookmarkPlus className="size-4" />
+                <span>Add to My Vault</span>
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* ================================================================= */}
       {/* BLURRED MODAL 1: UNIVERSAL SMART CAPTURE                          */}
@@ -797,7 +1284,7 @@ export default function VaultView({ onNotify }: VaultViewProps) {
                   onChange={(e) => setCaptureInput(e.target.value)}
                   rows={3}
                   autoFocus
-                  placeholder="Paste any TikTok/YouTube caption, Spotify link, or movie/book recommendation..."
+                  placeholder="Paste any link (Spotify, Apple Music, Goodreads, IMDb, YouTube...), caption, or recommendation..."
                   className="w-full rounded-2xl border border-border bg-background p-3.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-foreground"
                 />
                 <div className="flex justify-end gap-2">
@@ -931,6 +1418,17 @@ export default function VaultView({ onNotify }: VaultViewProps) {
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
+                      onClick={() => void handleTogglePin(inspectedItem)}
+                      aria-label={isInspectedPinned ? "Unpin from profile" : "Pin to profile"}
+                      title={isInspectedPinned ? "Unpin from profile" : "Pin to profile"}
+                      className={`size-8 rounded-full hover:bg-secondary flex items-center justify-center cursor-pointer ${
+                        isInspectedPinned ? "text-[#10b981]" : "text-muted-foreground"
+                      }`}
+                    >
+                      <Pin className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => handleDeleteItem(inspectedItem.id, inspectedItem.title)}
                       aria-label="Delete item"
                       className="size-8 rounded-full hover:bg-secondary flex items-center justify-center text-muted-foreground hover:text-rose-500 cursor-pointer"
@@ -994,6 +1492,16 @@ export default function VaultView({ onNotify }: VaultViewProps) {
                         </button>
                       ))}
                     </div>
+                    {bridgeNote && (
+                      <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground leading-relaxed mt-2.5">
+                        {bridgeNote.ai ? (
+                          <Sparkles className="size-3 shrink-0 mt-0.5 text-[#10b981]" />
+                        ) : (
+                          <Hash className="size-3 shrink-0 mt-0.5 text-muted-foreground" />
+                        )}
+                        <span>{bridgeNote.text}</span>
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
@@ -1045,7 +1553,7 @@ export default function VaultView({ onNotify }: VaultViewProps) {
               {/* Swipable Song List */}
               <div className="flex-1 overflow-y-auto pr-1">
                 {activePlaylist.tracks.map((tr, idx) => {
-                  const isTrackPlaying = playingTrackId === tr.id
+                  const isTrackPlaying = isActive(tr.id)
                   const isDark =
                     typeof document !== "undefined" &&
                     document.documentElement.classList.contains("dark")
@@ -1091,7 +1599,7 @@ export default function VaultView({ onNotify }: VaultViewProps) {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation()
-                              void handleTogglePlayTrack(tr)
+                              handleTogglePlayTrack(tr)
                             }}
                             className="size-8 rounded-full bg-foreground text-background flex items-center justify-center cursor-pointer"
                             aria-label={isTrackPlaying ? "Pause" : "Play"}

@@ -13,15 +13,27 @@ import {
   Trash2,
 } from "lucide-react"
 import {
-  SEED_LIBRARY_ITEMS,
-  type CrossMediaMatch,
   type HybridRoutingMode,
   type LibraryItem,
+  type SoundtrackCandidate,
 } from "@media-graph/shared"
 import { useThemeMode } from "@/hooks/useThemeMode"
 import { useAuth } from "@/hooks/useAuth"
+import { useAudioPlayer } from "@/components/player/AudioPlayerProvider"
 import { subscribeLibrary, upsertPlaylist, type VaultPlaylist } from "@/lib/vaultStore"
-import { fetchVectorRecommendations } from "@/lib/recommendClient"
+import {
+  computeSonicFitScores,
+  fetchSoundtrackScore,
+} from "@/lib/recommendClient"
+import { getCachedGeneration, setCachedGeneration } from "@/lib/generationCache"
+import {
+  consumeQuotaOp,
+  DailyQuotaError,
+  QUOTA_DENIED_DESCRIPTION,
+  QUOTA_DENIED_TITLE,
+  newOperationId,
+} from "@/lib/dailyQuota"
+import { fetchItunesSongs } from "@/lib/itunesPreviewCache"
 import GradualBlur from "@/components/ui/GradualBlur"
 import InfiniteMenu, { type InfiniteMenuItem } from "@/components/ui/InfiniteMenu"
 import EmptyState from "@/components/ui/EmptyState"
@@ -37,23 +49,19 @@ export interface SoundtracksViewProps {
   autoplaySpheres?: boolean
 }
 
-interface SoundtrackItem extends CrossMediaMatch {
+interface SoundtrackItem extends SoundtrackCandidate {
   id: string
-  phase: "Opening" | "Tension" | "Climax" | "Afterglow"
   duration: string
   coverUrl: string
   previewUrl?: string
+  resolved: boolean
 }
 
 interface SoundtrackMenuNode extends InfiniteMenuItem {
   track: SoundtrackItem
 }
 
-const DEFAULT_TRACK_COVER =
-  "https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/99/3b/d1/993bd1fa-13ab-7898-6993-bc4da32be961/00724356364752.rgb.jpg/600x600bb.jpg"
-const SOUNDTRACK_CACHE_KEY = "mediagraph_soundtracks_cache_v1"
-
-const PHASES: Array<SoundtrackItem["phase"]> = ["Opening", "Tension", "Climax", "Afterglow"]
+const MIN_RESOLVED_TRACKS = 10
 
 function formatMs(ms?: number): string | null {
   if (!ms || !Number.isFinite(ms)) return null
@@ -61,48 +69,39 @@ function formatMs(ms?: number): string | null {
   return `${Math.floor(totalSec / 60)}:${(totalSec % 60).toString().padStart(2, "0")}`
 }
 
-async function enrichSoundtrackMatches(
+function normalizeTitle(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]/g, "")
+}
+
+async function resolveCandidate(
   source: LibraryItem,
-  matches: CrossMediaMatch[],
-): Promise<SoundtrackItem[]> {
-  return Promise.all(
-    matches.map(async (m, idx) => {
-      let coverUrl = DEFAULT_TRACK_COVER
-      let duration = ["4:24", "5:18", "6:11", "4:45", "3:58"][idx % 5]
-      let previewUrl: string | undefined
+  candidate: SoundtrackCandidate,
+  idx: number,
+): Promise<SoundtrackItem> {
+  let coverUrl = source.coverUrl
+  let duration = ""
+  let previewUrl: string | undefined
+  let resolved = false
 
-      try {
-        const res = await fetch(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(`${m.title} ${m.creator}`)}&media=music&entity=song&limit=1`,
-          { signal: AbortSignal.timeout(3000) },
-        )
-        if (res.ok) {
-          const data = (await res.json()) as {
-            results?: Array<{
-              artworkUrl100?: string
-              trackTimeMillis?: number
-              previewUrl?: string
-            }>
-          }
-          const hit = data.results?.[0]
-          if (hit) {
-            if (hit.artworkUrl100) coverUrl = hit.artworkUrl100.replace("100x100bb", "600x600bb")
-            duration = formatMs(hit.trackTimeMillis) ?? duration
-            if (hit.previewUrl) previewUrl = hit.previewUrl
-          }
-        }
-      } catch {}
+  const hits = await fetchItunesSongs(`${candidate.title} ${candidate.creator}`, 5)
+  const target = normalizeTitle(candidate.title)
+  const hit =
+    hits.find((h) => h.trackName && normalizeTitle(h.trackName) === target) ?? hits[0]
+  if (hit) {
+    resolved = true
+    if (hit.artworkUrl100) coverUrl = hit.artworkUrl100.replace("100x100bb", "600x600bb")
+    duration = formatMs(hit.trackTimeMillis) ?? ""
+    previewUrl = hit.previewUrl ?? undefined
+  }
 
-      return {
-        ...m,
-        id: `st-${source.id}-${idx}-${Date.now()}`,
-        phase: PHASES[idx % PHASES.length],
-        duration,
-        coverUrl,
-        previewUrl,
-      }
-    }),
-  )
+  return {
+    ...candidate,
+    id: `st-${source.id}-${idx}`,
+    duration,
+    coverUrl,
+    previewUrl,
+    resolved,
+  }
 }
 
 export default function SoundtracksView({
@@ -112,15 +111,15 @@ export default function SoundtracksView({
 }: SoundtracksViewProps) {
   const { user } = useAuth()
   const { isDark } = useThemeMode()
-  const [library, setLibrary] = useState<LibraryItem[]>(SEED_LIBRARY_ITEMS)
+  const [library, setLibrary] = useState<LibraryItem[]>([])
   const [routingMode, setRoutingMode] = useState<HybridRoutingMode>(defaultRoutingMode)
-  const [selectedSourceId, setSelectedSourceId] = useState<string>(SEED_LIBRARY_ITEMS[0].id)
+  const [selectedSourceId, setSelectedSourceId] = useState<string>("")
   const [phaseFilter, setPhaseFilter] = useState<SoundtrackPhaseFilter>("All")
   const [tracks, setTracks] = useState<SoundtrackItem[]>([])
   const [generating, setGenerating] = useState(false)
-  const [playingTrackId, setPlayingTrackId] = useState<string | null>(null)
   const [savedToVault, setSavedToVault] = useState(false)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const generationRef = useRef(0)
+  const { toggleTrack, isActive } = useAudioPlayer()
 
   useEffect(() => {
     setRoutingMode(defaultRoutingMode)
@@ -130,10 +129,6 @@ export default function SoundtracksView({
     const unsub = subscribeLibrary(user?.uid, setLibrary)
     return () => {
       unsub()
-      if (audioRef.current) {
-        audioRef.current.pause()
-        audioRef.current = null
-      }
     }
   }, [user?.uid])
 
@@ -154,41 +149,61 @@ export default function SoundtracksView({
     forceRefresh = false,
   ) => {
     const cacheKey = `${item.id}::${mode}`
-    if (!tweakNote && !forceRefresh && typeof window !== "undefined") {
-      try {
-        const raw = window.localStorage.getItem(SOUNDTRACK_CACHE_KEY)
-        const parsed = raw ? (JSON.parse(raw) as Record<string, SoundtrackItem[]>) : {}
-        if (parsed[cacheKey] && parsed[cacheKey].length > 0) {
-          setTracks(parsed[cacheKey])
-          return
-        }
-      } catch {}
+    if (!tweakNote && !forceRefresh) {
+      const cached = await getCachedGeneration<SoundtrackItem[]>(user?.uid, "soundtrack", cacheKey)
+      if (cached && cached.length > 0) {
+        setTracks(cached)
+        return
+      }
     }
 
+    if (mode === "prefer_cloud") {
+      try {
+        await consumeQuotaOp(user?.uid, newOperationId())
+      } catch (err) {
+        if (err instanceof DailyQuotaError) {
+          onNotify(`${QUOTA_DENIED_TITLE} - ${QUOTA_DENIED_DESCRIPTION}`)
+        }
+        return
+      }
+    }
+
+    const generation = ++generationRef.current
     setGenerating(true)
     setSavedToVault(false)
     try {
-      const res = await fetchVectorRecommendations({
+      const { tracks: candidates } = await fetchSoundtrackScore({
         sourceItem: item,
-        targetFormat: "music",
         routingMode: mode,
         tweakNote,
       })
-      const built = await enrichSoundtrackMatches(item, res.matches)
+      if (generation !== generationRef.current) return
+
+      const resolved = await Promise.all(
+        candidates.map((c, idx) => resolveCandidate(item, c, idx)),
+      )
+      if (generation !== generationRef.current) return
+
+      const ok = resolved.filter((t) => t.resolved)
+      const keep = ok.length >= MIN_RESOLVED_TRACKS ? ok : resolved
+
+      const scores = await computeSonicFitScores(item, keep, {
+        preferLocal: mode === "prefer_on_device",
+      })
+      if (generation !== generationRef.current) return
+
+      const built = keep.map((t, i) => ({ ...t, matchScore: scores[i] ?? t.matchScore }))
       setTracks(built)
-      if (!tweakNote && typeof window !== "undefined") {
-        try {
-          const raw = window.localStorage.getItem(SOUNDTRACK_CACHE_KEY)
-          const parsed = raw ? (JSON.parse(raw) as Record<string, SoundtrackItem[]>) : {}
-          parsed[cacheKey] = built
-          window.localStorage.setItem(SOUNDTRACK_CACHE_KEY, JSON.stringify(parsed))
-        } catch {}
+      if (!tweakNote) {
+        await setCachedGeneration(user?.uid, "soundtrack", cacheKey, built)
       }
       if (tweakNote) {
         onNotify(`Tuned soundtrack for "${item.title}"`)
       }
     } finally {
-      setGenerating(false)
+      if (generation === generationRef.current) {
+        setGenerating(false)
+      }
     }
   }
 
@@ -220,8 +235,8 @@ export default function SoundtracksView({
     if (!activeSource || tracks.length === 0) return
     const newPlaylist: VaultPlaylist = {
       id: "pl-" + Date.now(),
-      name: `Reading ${activeSource.title}`,
-      description: `Generated ${routingMode === "prefer_on_device" ? "Quick Score" : "Deep Arc"} soundtrack for ${activeSource.title} by ${activeSource.creator}.`,
+      name: `${activeSource.title} (Score)`,
+      description: `AI companion soundtrack for ${activeSource.title} by ${activeSource.creator}. ${tracks.length} picks across Opening, Tension, Climax & Afterglow.`,
       vibeTag: activeSource.vibeTags[0] || "soundtrack",
       tracks: tracks.map((t) => ({
         id: t.id,
@@ -240,51 +255,18 @@ export default function SoundtracksView({
 
   const handleRemoveTrack = (id: string) => {
     setTracks((prev) => prev.filter((t) => t.id !== id))
-    if (playingTrackId === id) {
-      audioRef.current?.pause()
-      setPlayingTrackId(null)
-    }
     onNotify("Removed track from sphere")
   }
 
-  const togglePlayTrack = async (tr: SoundtrackItem) => {
-    if (playingTrackId === tr.id) {
-      audioRef.current?.pause()
-      setPlayingTrackId(null)
-      return
-    }
-
-    let previewUrl = tr.previewUrl
-    if (!previewUrl) {
-      try {
-        const res = await fetch(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(`${tr.title} ${tr.creator}`)}&media=music&entity=song&limit=1`,
-        )
-        if (res.ok) {
-          const data = (await res.json()) as {
-            results?: Array<{ previewUrl?: string }>
-          }
-          previewUrl = data.results?.[0]?.previewUrl
-        }
-      } catch {}
-    }
-
-    if (audioRef.current) {
-      audioRef.current.pause()
-      audioRef.current = null
-    }
-
-    if (previewUrl) {
-      const audio = new Audio(previewUrl)
-      audio.onended = () => setPlayingTrackId(null)
-      audioRef.current = audio
-      void audio.play().catch(() => {})
-      setPlayingTrackId(tr.id)
-      onNotify(`▶ Playing preview: "${tr.title}" by ${tr.creator}`)
-    } else {
-      setPlayingTrackId(tr.id)
-      onNotify(`▶ Playing "${tr.title}" by ${tr.creator}`)
-    }
+  const togglePlayTrack = (tr: SoundtrackItem) => {
+    toggleTrack({
+      id: tr.id,
+      title: tr.title,
+      artist: tr.creator,
+      coverUrl: tr.coverUrl,
+      duration: tr.duration,
+      previewUrl: tr.previewUrl,
+    })
   }
 
   const handlePromptSubmit = (prompt: string, attachments: SoundtrackAttachment[]) => {
@@ -295,6 +277,22 @@ export default function SoundtracksView({
         : ""
     runGeneration(activeSource, routingMode, `${prompt}${attachmentNote}`)
   }
+
+  const handleExportTracklist = async () => {
+    if (!activeSource || tracks.length === 0) return
+    const lines = [
+      `${activeSource.title} (Score) - Media Graph companion soundtrack`,
+      ...tracks.map((t, i) => `${i + 1}. ${t.title} - ${t.creator} [${t.phase}]`),
+    ]
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"))
+      onNotify(`Copied "${activeSource.title}" tracklist to clipboard`)
+    } catch {
+      onNotify("Clipboard unavailable in this browser")
+    }
+  }
+
+  const leadTrackActive = tracks.length > 0 && isActive(tracks[0].id)
 
   return (
     <div className="w-full flex flex-col md:mt-24 gap-5 pb-8 relative">
@@ -400,12 +398,12 @@ export default function SoundtracksView({
                   }}
                   className="h-9.5 px-4 rounded-full bg-white text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 cursor-pointer"
                 >
-                  {playingTrackId ? (
+                  {leadTrackActive ? (
                     <Pause className="size-3.5 fill-zinc-950" />
                   ) : (
                     <Play className="size-3.5 fill-zinc-950 ml-0.5" />
                   )}
-                  <span>{playingTrackId ? "Pause Score" : "Play Score"}</span>
+                  <span>{leadTrackActive ? "Pause Score" : "Play Score"}</span>
                 </button>
 
                 <button
@@ -419,12 +417,10 @@ export default function SoundtracksView({
 
                 <button
                   type="button"
-                  onClick={() =>
-                    onNotify(`Exported "${activeSource.title}" Soundtrack to Spotify & Apple Music`)
-                  }
+                  onClick={() => void handleExportTracklist()}
                   className="size-9.5 rounded-full bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center backdrop-blur-md border border-white/20 transition-colors cursor-pointer"
-                  aria-label="Export Soundtrack"
-                  title="Export to Spotify / Apple Music"
+                  aria-label="Copy tracklist"
+                  title="Copy tracklist"
                 >
                   <Share2 className="size-3.5" />
                 </button>
@@ -461,7 +457,7 @@ export default function SoundtracksView({
               onItemClick={(item) => togglePlayTrack(item.track)}
               renderInfo={(item, _idx, moving, layoutMode) => {
                 const tr = item.track
-                const isPlaying = playingTrackId === tr.id
+                const isPlaying = isActive(tr.id)
                 const isStacked = layoutMode === "stacked"
                 return (
                   <div
@@ -489,7 +485,7 @@ export default function SoundtracksView({
                     >
                       <span className="font-semibold opacity-100">{tr.creator}</span>
                       {" · "}
-                      {tr.duration}
+                      {tr.duration || "—"}
                       {!isStacked && (
                         <>
                           <br />
@@ -542,12 +538,20 @@ export default function SoundtracksView({
                 loading={generating}
                 loadingLabel="Scoring soundtrack…"
                 icon={<Headphones className="size-5" />}
-                title="No tracks in your soundtrack sphere"
-                description="Use the prompt bar below to generate a new score or reset the phase filter."
-                actionLabel="Reset Phase Filter"
-                onAction={() => setPhaseFilter("All")}
-                secondaryLabel="Regenerate Score"
-                onSecondaryAction={() => activeSource && runGeneration(activeSource, routingMode)}
+                title={
+                  activeSource
+                    ? "No tracks in your soundtrack sphere"
+                    : "No films or books in your Vault yet"
+                }
+                description={
+                  activeSource
+                    ? "Use the prompt bar below to generate a new score or reset the phase filter."
+                    : "Save a film or book to your Vault (Smart Capture or Cmd+K) and its companion score will compose here."
+                }
+                actionLabel={activeSource ? "Reset Phase Filter" : undefined}
+                onAction={activeSource ? () => setPhaseFilter("All") : undefined}
+                secondaryLabel="Open Smart Capture"
+                onSecondaryAction={() => onNotify("Use the + button or press Cmd+K to capture a link")}
                 className="max-w-sm border-none bg-transparent"
               />
             </div>

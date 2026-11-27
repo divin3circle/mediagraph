@@ -12,15 +12,25 @@ import {
   X,
 } from "lucide-react"
 import {
-  SEED_LIBRARY_ITEMS,
+  extractMediaFromRawInput,
   type CrossMediaMatch,
   type LibraryItem,
   type MediaType,
 } from "@media-graph/shared"
 import { useThemeMode } from "@/hooks/useThemeMode"
 import { useAuth } from "@/hooks/useAuth"
+import { useAppConfig } from "@/hooks/useAppConfig"
 import { subscribeLibrary, upsertLibraryItem } from "@/lib/vaultStore"
 import { fetchVectorRecommendations } from "@/lib/recommendClient"
+import { getCachedGeneration, setCachedGeneration } from "@/lib/generationCache"
+import {
+  consumeQuotaOp,
+  DailyQuotaError,
+  QUOTA_DENIED_DESCRIPTION,
+  QUOTA_DENIED_TITLE,
+  newOperationId,
+} from "@/lib/dailyQuota"
+import { getFirebaseServices } from "@/lib/firebase"
 import Antigravity from "@/components/ui/Antigravity"
 import EmptyState from "@/components/ui/EmptyState"
 import Ribbon from "@/components/ui/ribbon"
@@ -40,11 +50,49 @@ interface BridgeNode extends CrossMediaMatch {
   y: number
 }
 
-const DEFAULT_COVER =
-  "https://image.tmdb.org/t/p/w500/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg"
-const BRIDGES_CACHE_KEY = "mediagraph_bridges_cache_v1"
+const TILE_COLORS = [
+  "bg-emerald-600",
+  "bg-indigo-600",
+  "bg-rose-600",
+  "bg-amber-600",
+  "bg-cyan-600",
+  "bg-violet-600",
+]
 
-async function enrichCover(title: string, mediaType: MediaType): Promise<string> {
+function tileColorFor(title: string): string {
+  let hash = 0
+  for (let i = 0; i < title.length; i++) {
+    hash = (hash * 31 + title.charCodeAt(i)) % 997
+  }
+  return TILE_COLORS[hash % TILE_COLORS.length]
+}
+
+function CoverOrTile({
+  url,
+  title,
+  className,
+}: {
+  url: string
+  title: string
+  className: string
+}) {
+  if (url) {
+    return <img src={url} alt={title} className={`${className} object-cover`} />
+  }
+  return (
+    <div
+      aria-label={title}
+      className={`${className} ${tileColorFor(title)} text-white flex items-center justify-center font-bold uppercase`}
+    >
+      {title.trim().charAt(0) || "?"}
+    </div>
+  )
+}
+
+async function enrichCover(
+  title: string,
+  mediaType: MediaType,
+): Promise<string | null> {
   try {
     const res = await fetch(
       `/api/enrich?title=${encodeURIComponent(title)}&mediaType=${encodeURIComponent(mediaType)}`,
@@ -55,7 +103,7 @@ async function enrichCover(title: string, mediaType: MediaType): Promise<string>
       if (data.coverUrl) return data.coverUrl
     }
   } catch {}
-  return DEFAULT_COVER
+  return null
 }
 
 const ORBIT_POSITIONS: Array<{ x: number; y: number }> = [
@@ -68,37 +116,47 @@ const ORBIT_POSITIONS: Array<{ x: number; y: number }> = [
 export default function BridgesView({ onNotify }: BridgesViewProps) {
   const { user } = useAuth()
   const { isDark } = useThemeMode()
-  const [library, setLibrary] = useState<LibraryItem[]>(SEED_LIBRARY_ITEMS)
-  const [sourceItem, setSourceItem] = useState<LibraryItem>(SEED_LIBRARY_ITEMS[0])
+  const { config } = useAppConfig()
+  const [library, setLibrary] = useState<LibraryItem[]>([])
+  const [sourceItem, setSourceItem] = useState<LibraryItem | null>(null)
   const [targetFormat, setTargetFormat] = useState<MediaType | "all">("all")
   const [bridges, setBridges] = useState<BridgeNode[]>([])
   const [loading, setLoading] = useState(false)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [savedTitles, setSavedTitles] = useState<string[]>([])
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [aiFallback, setAiFallback] = useState(false)
+  const [lastInferenceSource, setLastInferenceSource] = useState<"on-device" | "cloud">("cloud")
 
   useEffect(() => {
     return subscribeLibrary(user?.uid, (items) => {
-      if (items.length > 0) {
-        setLibrary(items)
-        setSourceItem((prev) =>
-          prev.id === SEED_LIBRARY_ITEMS[0].id && items[0].id !== prev.id ? items[0] : prev,
-        )
-      }
+      setLibrary(items)
+      setSourceItem((prev) => (prev === null && items.length > 0 ? items[0] : prev))
     })
   }, [user?.uid])
 
-  const runBridge = async (item: LibraryItem, format: MediaType | "all", twist?: string) => {
+  const runBridge = async (item: LibraryItem | null, format: MediaType | "all", twist?: string) => {
+    if (!item) return
     const cacheKey = `${item.id}::${format}`
-    if (!twist && typeof window !== "undefined") {
+    if (!twist) {
+      const cached = await getCachedGeneration<BridgeNode[]>(user?.uid, "bridge", cacheKey)
+      if (cached && cached.length > 0) {
+        setBridges(cached)
+        setAiFallback(false)
+        return
+      }
+    }
+
+    const routingMode = config.defaultRoutingMode
+    if (routingMode === "prefer_cloud") {
       try {
-        const raw = window.localStorage.getItem(BRIDGES_CACHE_KEY)
-        const parsed = raw ? (JSON.parse(raw) as Record<string, BridgeNode[]>) : {}
-        if (parsed[cacheKey] && parsed[cacheKey].length > 0) {
-          setBridges(parsed[cacheKey])
-          return
+        await consumeQuotaOp(user?.uid, newOperationId())
+      } catch (err) {
+        if (err instanceof DailyQuotaError) {
+          onNotify(`${QUOTA_DENIED_TITLE} - ${QUOTA_DENIED_DESCRIPTION}`)
         }
-      } catch {}
+        return
+      }
     }
 
     setLoading(true)
@@ -107,9 +165,12 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
       const res = await fetchVectorRecommendations({
         sourceItem: item,
         targetFormat: format,
-        routingMode: "prefer_cloud",
+        routingMode,
         tweakNote: twist,
+        preferLocalScoring: routingMode === "prefer_on_device",
       })
+      setAiFallback(res.usedFallback)
+      setLastInferenceSource(res.inferenceSource)
       const topMatches = res.matches.slice(0, 4)
       const covers = await Promise.all(
         topMatches.map((m) => enrichCover(m.title, m.mediaType)),
@@ -119,19 +180,14 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
         return {
           ...m,
           id: `br-${item.id}-${idx}-${Date.now()}`,
-          coverUrl: covers[idx] || DEFAULT_COVER,
+          coverUrl: covers[idx] ?? "",
           x: pos.x,
           y: pos.y,
         }
       })
       setBridges(nodes)
-      if (!twist && typeof window !== "undefined") {
-        try {
-          const raw = window.localStorage.getItem(BRIDGES_CACHE_KEY)
-          const parsed = raw ? (JSON.parse(raw) as Record<string, BridgeNode[]>) : {}
-          parsed[cacheKey] = nodes
-          window.localStorage.setItem(BRIDGES_CACHE_KEY, JSON.stringify(parsed))
-        } catch {}
+      if (!twist) {
+        await setCachedGeneration(user?.uid, "bridge", cacheKey, nodes)
       }
       if (twist) onNotify(`Twisted bridge from "${item.title}"`)
     } finally {
@@ -140,9 +196,9 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
   }
 
   useEffect(() => {
-    runBridge(sourceItem, targetFormat)
+    void runBridge(sourceItem, targetFormat)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sourceItem.id, targetFormat])
+  }, [sourceItem?.id, targetFormat])
 
   const handleSaveBridge = (node: BridgeNode) => {
     const item: LibraryItem = {
@@ -156,7 +212,7 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
       moodSummary: node.reason,
       curatorNote: node.reason,
       pacing: "measured",
-      inferenceSource: "cloud",
+      inferenceSource: lastInferenceSource,
       createdAt: Date.now(),
     }
     void upsertLibraryItem(user?.uid, item).then(setLibrary)
@@ -178,7 +234,7 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
       moodSummary: node.reason,
       curatorNote: node.reason,
       pacing: "measured",
-      inferenceSource: "cloud",
+      inferenceSource: lastInferenceSource,
       createdAt: Date.now(),
     })
     onNotify(`Re-centered bridge on "${node.title}"`)
@@ -186,24 +242,35 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
 
   const handleCreateCustomSource = async (title: string, mediaType: MediaType) => {
     const id = `custom-${Date.now()}`
+    const { app } = getFirebaseServices()
+    const extracted = await extractMediaFromRawInput(
+      `${title} (${mediaType})`,
+      app,
+      "prefer_cloud",
+    )
+    const payload = extracted.data
     const initial: LibraryItem = {
       id,
       canonicalId: `custom-${mediaType}-${Date.now()}`,
-      title,
-      creator: "Custom Seed",
-      mediaType,
-      coverUrl: DEFAULT_COVER,
-      vibeTags: ["atmospheric", "immersive", "emotional-resonance"],
-      moodSummary: `Cross-media emotional DNA extracted from ${title}.`,
-      curatorNote: "Custom bridge anchor",
-      pacing: "measured",
-      inferenceSource: "cloud",
+      title: payload.title && payload.title !== "Untitled Discovery" ? payload.title : title,
+      creator: payload.creator || "Unknown Creator",
+      mediaType: payload.mediaType || mediaType,
+      coverUrl: "",
+      vibeTags: payload.vibeTags?.length
+        ? payload.vibeTags
+        : ["atmospheric", "immersive", "emotional-resonance"],
+      moodSummary: payload.moodSummary || `Cross-media emotional DNA extracted from ${title}.`,
+      curatorNote: extracted.telemetry.usedFallback
+        ? "Custom bridge anchor (offline extraction)"
+        : "Custom bridge anchor",
+      pacing: payload.pacing || "measured",
+      inferenceSource: extracted.telemetry.source,
       createdAt: Date.now(),
     }
     setSourceItem(initial)
-    const realCover = await enrichCover(title, mediaType)
-    if (realCover !== DEFAULT_COVER) {
-      setSourceItem((prev) => (prev.id === id ? { ...prev, coverUrl: realCover } : prev))
+    const realCover = await enrichCover(initial.title, initial.mediaType)
+    if (realCover) {
+      setSourceItem((prev) => (prev?.id === id ? { ...prev, coverUrl: realCover } : prev))
     }
   }
 
@@ -224,26 +291,46 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
       {/* TOP CONTROLS */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 z-20">
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setPickerOpen(true)}
-            className="inline-flex items-center gap-2 pl-1.5 pr-3.5 py-1.5 rounded-full bg-card/90 backdrop-blur-md border border-border text-xs font-semibold text-foreground hover:bg-secondary transition-colors cursor-pointer shadow-xs"
-          >
-            <img
-              src={sourceItem.coverUrl}
-              alt={sourceItem.title}
-              className="size-6 rounded-full object-cover shrink-0"
-            />
-            <span className="text-muted-foreground font-medium hidden sm:inline">From:</span>
-            <span className="max-w-[140px] truncate">{sourceItem.title}</span>
-            <ChevronDown className="size-3.5 text-muted-foreground" />
-          </button>
+          {sourceItem ? (
+            <button
+              type="button"
+              onClick={() => setPickerOpen(true)}
+              className="inline-flex items-center gap-2 pl-1.5 pr-3.5 py-1.5 rounded-full bg-card/90 backdrop-blur-md border border-border text-xs font-semibold text-foreground hover:bg-secondary transition-colors cursor-pointer shadow-xs"
+            >
+              <CoverOrTile
+                url={sourceItem.coverUrl}
+                title={sourceItem.title}
+                className="size-6 rounded-full shrink-0"
+              />
+              <span className="text-muted-foreground font-medium hidden sm:inline">From:</span>
+              <span className="max-w-[140px] truncate">{sourceItem.title}</span>
+              <ChevronDown className="size-3.5 text-muted-foreground" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setPickerOpen(true)}
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-card/90 backdrop-blur-md border border-border text-xs font-semibold text-foreground hover:bg-secondary transition-colors cursor-pointer shadow-xs"
+            >
+              <Compass className="size-3.5 text-muted-foreground" />
+              Choose Anchor
+            </button>
+          )}
+
+          {aiFallback && (
+            <span
+              className="h-7 px-2.5 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[10.5px] font-medium inline-flex items-center"
+              title="AI engine unreachable, bridges came from the built-in catalog"
+            >
+              Built-in catalog
+            </span>
+          )}
 
           <button
             type="button"
             onClick={() => runBridge(sourceItem, targetFormat)}
-            disabled={loading}
-            className="size-8 rounded-full border border-border bg-card/90 backdrop-blur-md text-foreground hover:bg-secondary flex items-center justify-center cursor-pointer"
+            disabled={loading || !sourceItem}
+            className="size-8 rounded-full border border-border bg-card/90 backdrop-blur-md text-foreground hover:bg-secondary flex items-center justify-center cursor-pointer disabled:opacity-40"
             title="Re-run bridge"
             aria-label="Re-run bridge"
           >
@@ -290,10 +377,24 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
               loading={loading}
               loadingLabel="Mapping bridges…"
               icon={<Compass className="size-5" />}
-              title="No bridges found for this filter"
-              description="Try switching the target format or choosing a different anchor item."
-              actionLabel="Choose Anchor"
-              onAction={() => setPickerOpen(true)}
+              title={
+                sourceItem
+                  ? "No bridges found for this filter"
+                  : library.length === 0
+                    ? "Your Vault is empty"
+                    : "Pick an anchor to open bridges"
+              }
+              description={
+                sourceItem
+                  ? "Try switching the target format or choosing a different anchor item."
+                  : library.length === 0
+                    ? "Save a film, book, or album with Smart Capture (or press Cmd+K), then bridge outward from it."
+                    : "Choose any saved item and this constellation maps what it connects to across formats."
+              }
+              actionLabel={sourceItem || library.length > 0 ? "Choose Anchor" : undefined}
+              onAction={
+                sourceItem || library.length > 0 ? () => setPickerOpen(true) : undefined
+              }
               secondaryLabel="Show All Formats"
               onSecondaryAction={() => setTargetFormat("all")}
               className="max-w-md"
@@ -340,6 +441,7 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
             ))}
 
             {/* CENTER ANCHOR */}
+            {sourceItem && (
             <div
               style={{ left: "50%", top: "50%" }}
               className="absolute -translate-x-1/2 -translate-y-1/2 z-20 flex flex-col items-center text-center"
@@ -352,10 +454,10 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
                   className="size-20 sm:size-24 rounded-full overflow-hidden border-2 border-foreground shadow-xl bg-card cursor-pointer hover:scale-105 transition-transform"
                   title="Change source item"
                 >
-                  <img
-                    src={sourceItem.coverUrl}
-                    alt={sourceItem.title}
-                    className="w-full h-full object-cover"
+                  <CoverOrTile
+                    url={sourceItem.coverUrl}
+                    title={sourceItem.title}
+                    className="w-full h-full"
                   />
                 </button>
               </div>
@@ -366,6 +468,7 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
                 {sourceItem.mediaType} anchor
               </span>
             </div>
+            )}
 
             {/* ORBITING TARGET SPHERES */}
             {bridges.map((node) => {
@@ -395,10 +498,10 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
                           : "border-border hover:border-foreground hover:scale-105"
                       }`}
                     >
-                      <img
-                        src={node.coverUrl}
-                        alt={node.title}
-                        className="w-full h-full object-cover"
+                      <CoverOrTile
+                        url={node.coverUrl}
+                        title={node.title}
+                        className="w-full h-full"
                       />
                     </button>
 
@@ -423,10 +526,10 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
                       >
                         <div className="w-[270px] rounded-2xl overflow-hidden shadow-2xl border border-border backdrop-blur-xl">
                           <div className="flex items-center gap-3 p-3 border-b border-border/60">
-                            <img
-                              src={node.coverUrl}
-                              alt={node.title}
-                              className="size-12 rounded-xl object-cover shrink-0"
+                            <CoverOrTile
+                              url={node.coverUrl}
+                              title={node.title}
+                              className="size-12 rounded-xl shrink-0"
                             />
                             <div className="min-w-0">
                               <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
@@ -540,13 +643,22 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
           secondaryOptions={formatOptions.map((o) => ({ id: o.id, name: o.label }))}
           generating={loading}
           onStop={() => setLoading(false)}
-          placeholder={`Twist bridge from "${sourceItem.title}" (e.g. 'darker, faster pacing')...`}
+          placeholder={
+            sourceItem
+              ? `Twist bridge from "${sourceItem.title}" (e.g. 'darker, faster pacing')...`
+              : "Choose an anchor above, or type a title here to bridge from it..."
+          }
           onSubmitPrompt={(prompt: string, attachments: SoundtrackAttachment[]) => {
             const note =
               attachments.length > 0
                 ? `${prompt} [References: ${attachments.map((a) => a.name).join(", ")}]`
                 : prompt
-            runBridge(sourceItem, targetFormat, note)
+            if (sourceItem) {
+              void runBridge(sourceItem, targetFormat, note)
+            } else {
+              void handleCreateCustomSource(prompt, "movie")
+              onNotify(`Bridging from "${prompt}"`)
+            }
           }}
         />
       </div>
@@ -555,7 +667,7 @@ export default function BridgesView({ onNotify }: BridgesViewProps) {
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         library={library}
-        activeSourceId={sourceItem.id}
+        activeSourceId={sourceItem?.id ?? ""}
         onSelectSource={setSourceItem}
         onCreateCustomSource={handleCreateCustomSource}
       />

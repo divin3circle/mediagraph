@@ -17,6 +17,24 @@ service cloud.firestore {
       match /playlists/{playlistId} {
         allow read, write: if isSignedIn() && request.auth.uid == userId;
       }
+
+      // Cached AI generations (soundtracks, consensus, bridges): owner-only
+      match /generations/{docId} {
+        allow read, write: if isSignedIn() && request.auth.uid == userId;
+      }
+
+      // Daily free-plan quota: server-validated increments, max 5 per day.
+      // Clients count one op at a time; rules reject any jump past the cap.
+      match /quota/{date} {
+        allow read: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() && request.auth.uid == userId
+          && request.resource.data.count == 1
+          && request.resource.data.ops.size() == 1;
+        allow update: if isSignedIn() && request.auth.uid == userId
+          && request.resource.data.count == resource.data.count + 1
+          && request.resource.data.count <= 5
+          && request.resource.data.ops.diff(resource.data.ops).addedKeys().size() == 1;
+      }
     }
 
     // Deduplicated global media catalog & 768-dim embeddings

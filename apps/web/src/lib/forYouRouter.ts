@@ -7,6 +7,7 @@ import {
   type ForYouCacheBundle,
   type ForYouSource,
 } from "./forYouCache"
+import { consumeQuotaOp, newOperationId } from "./dailyQuota"
 import type { SeedInput } from "./forYouEnricher"
 import { curateWithGeminiNano } from "./onDeviceNano"
 
@@ -15,7 +16,7 @@ export interface GenerateForYouParams {
   seedHash: string
   seeds: SeedInput[]
   connectedPlatforms: string[]
-  plan?: "explorer" | "pro"
+  plan?: "explorer" | "pro" | "group"
   routingMode?: HybridRoutingMode
   forceCloud?: boolean
 }
@@ -27,8 +28,9 @@ export async function generateForYouBundle(
   const excludeTitles = history.map((h) => h.title)
   const isFirstGeneration = history.length === 0
 
+  const isProTier = params.plan === "pro" || params.plan === "group"
   const useCloudTier =
-    params.forceCloud || isFirstGeneration || params.plan === "pro"
+    params.forceCloud || isFirstGeneration || isProTier
 
   let result: {
     source: ForYouSource
@@ -37,6 +39,7 @@ export async function generateForYouBundle(
   } | null = null
 
   if (useCloudTier) {
+    await consumeQuotaOp(params.uid, newOperationId())
     const res = await fetch("/api/for-you", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

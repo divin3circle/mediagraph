@@ -37,6 +37,7 @@ const LOCAL_FOR_YOU_KEY = "mediagraph_for_you_v1"
 const LOCAL_HISTORY_KEY = "mediagraph_for_you_history_v1"
 const LOCAL_ENGAGEMENT_KEY = "mediagraph_for_you_engagement_v1"
 const MAX_HISTORY_ENTRIES = 120
+const FOR_YOU_TTL_MS = 24 * 60 * 60 * 1000
 
 export function computeSeedHash(
   seeds: Array<{ title: string; mediaType: string }>,
@@ -58,15 +59,20 @@ function readLocalHistory(): Record<string, ForYouHistoryEntry[]> {
   return readStorageJson<Record<string, ForYouHistoryEntry[]>>(LOCAL_HISTORY_KEY, {})
 }
 
+function isFreshBundle(bundle: ForYouCacheBundle, ttlMs: number): boolean {
+  return (
+    bundle.items.length > 0 &&
+    Date.now() - (bundle.generatedAt ?? 0) <= ttlMs
+  )
+}
+
 export async function getCachedForYou(
   uid: string,
-  _seedHash?: string,
+  seedHash: string,
+  ttlMs: number = FOR_YOU_TTL_MS,
 ): Promise<ForYouCacheBundle | null> {
-  const localAll = readLocalBundles()
-  const local = localAll[uid]
-  if (local && local.items.length > 0) {
-    return local
-  }
+  const matchesSeed = (bundle: ForYouCacheBundle) =>
+    !seedHash || bundle.seedHash === seedHash
 
   const { db } = getFirebaseServices()
   if (db && uid !== "guest") {
@@ -74,54 +80,52 @@ export async function getCachedForYou(
       const snap = await getDoc(doc(db, "users", uid, "workspace", "for_you"))
       if (snap.exists()) {
         const remote = snap.data() as ForYouCacheBundle
-        if (remote.items?.length > 0) {
-          writeStorageJson(LOCAL_FOR_YOU_KEY, { ...localAll, [uid]: remote })
+        if (isFreshBundle(remote, ttlMs) && matchesSeed(remote)) {
+          writeStorageJson(LOCAL_FOR_YOU_KEY, { ...readLocalBundles(), [uid]: remote })
           return remote
         }
+        return null
       }
     } catch {
       // Fall back to local cache
     }
   }
 
+  const local = readLocalBundles()[uid]
+  if (local && isFreshBundle(local, ttlMs) && matchesSeed(local)) {
+    return local
+  }
   return null
 }
 
 export async function saveCachedForYou(bundle: ForYouCacheBundle): Promise<void> {
-  const localAll = readLocalBundles()
-  writeStorageJson(LOCAL_FOR_YOU_KEY, { ...localAll, [bundle.uid]: bundle })
-
   const { db } = getFirebaseServices()
   if (db && bundle.uid !== "guest") {
     try {
       await setDoc(doc(db, "users", bundle.uid, "workspace", "for_you"), bundle, {
         merge: true,
       })
+      return
     } catch {
       // Local cache still persists offline
     }
   }
+  writeStorageJson(LOCAL_FOR_YOU_KEY, { ...readLocalBundles(), [bundle.uid]: bundle })
 }
 
 export async function getForYouHistory(uid: string): Promise<ForYouHistoryEntry[]> {
-  const localAll = readLocalHistory()
-  const local = localAll[uid]
-  if (local && local.length > 0) return local
-
   const { db } = getFirebaseServices()
   if (db && uid !== "guest") {
     try {
       const snap = await getDoc(doc(db, "users", uid, "workspace", "for_you_history"))
       if (snap.exists()) {
         const remote = (snap.data() as { entries?: ForYouHistoryEntry[] }).entries ?? []
-        if (remote.length > 0) {
-          writeStorageJson(LOCAL_HISTORY_KEY, { ...localAll, [uid]: remote })
-          return remote
-        }
+        writeStorageJson(LOCAL_HISTORY_KEY, { ...readLocalHistory(), [uid]: remote })
+        return remote
       }
     } catch {}
   }
-  return []
+  return readLocalHistory()[uid] ?? []
 }
 
 export async function appendForYouHistory(
@@ -148,8 +152,6 @@ export async function appendForYouHistory(
   }
 
   const merged = [...additions, ...existing].slice(0, MAX_HISTORY_ENTRIES)
-  const localAll = readLocalHistory()
-  writeStorageJson(LOCAL_HISTORY_KEY, { ...localAll, [uid]: merged })
 
   const { db } = getFirebaseServices()
   if (db && uid !== "guest") {
@@ -159,9 +161,11 @@ export async function appendForYouHistory(
         { entries: merged, updatedAt: generatedAt },
         { merge: true },
       )
+      return merged
     } catch {}
   }
 
+  writeStorageJson(LOCAL_HISTORY_KEY, { ...readLocalHistory(), [uid]: merged })
   return merged
 }
 
@@ -173,12 +177,6 @@ const EMPTY_ENGAGEMENT: ForYouEngagementState = {
 }
 
 export async function getForYouEngagement(uid: string): Promise<ForYouEngagementState> {
-  const localAll = readStorageJson<Record<string, ForYouEngagementState>>(
-    LOCAL_ENGAGEMENT_KEY,
-    {},
-  )
-  const local = localAll[uid]
-
   const { db } = getFirebaseServices()
   if (db && uid !== "guest") {
     try {
@@ -191,7 +189,7 @@ export async function getForYouEngagement(uid: string): Promise<ForYouEngagement
           savedListIds: remote.savedListIds ?? [],
           commentsByItem: remote.commentsByItem ?? {},
         }
-        writeStorageJson(LOCAL_ENGAGEMENT_KEY, { ...localAll, [uid]: normalized })
+        writeStorageJson(LOCAL_ENGAGEMENT_KEY, { ...readStorageJson<Record<string, ForYouEngagementState>>(LOCAL_ENGAGEMENT_KEY, {}), [uid]: normalized })
         return normalized
       }
     } catch {
@@ -199,27 +197,32 @@ export async function getForYouEngagement(uid: string): Promise<ForYouEngagement
     }
   }
 
-  return local ?? EMPTY_ENGAGEMENT
+  const localAll = readStorageJson<Record<string, ForYouEngagementState>>(
+    LOCAL_ENGAGEMENT_KEY,
+    {},
+  )
+  return localAll[uid] ?? EMPTY_ENGAGEMENT
 }
 
 export async function saveForYouEngagement(
   uid: string,
   state: ForYouEngagementState,
 ): Promise<void> {
-  const localAll = readStorageJson<Record<string, ForYouEngagementState>>(
-    LOCAL_ENGAGEMENT_KEY,
-    {},
-  )
-  writeStorageJson(LOCAL_ENGAGEMENT_KEY, { ...localAll, [uid]: state })
-
   const { db } = getFirebaseServices()
   if (db && uid !== "guest") {
     try {
       await setDoc(doc(db, "users", uid, "workspace", "for_you_engagement"), state, {
         merge: true,
       })
+      return
     } catch {
       // Local cache retains state offline
     }
   }
+
+  const localAll = readStorageJson<Record<string, ForYouEngagementState>>(
+    LOCAL_ENGAGEMENT_KEY,
+    {},
+  )
+  writeStorageJson(LOCAL_ENGAGEMENT_KEY, { ...localAll, [uid]: state })
 }
