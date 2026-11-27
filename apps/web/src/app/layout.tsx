@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { AuthProvider } from "@/components/auth/AuthProvider"
 import { ToastProvider } from "@/components/ui/ToastProvider"
+import { AudioPlayerProvider } from "@/components/player/AudioPlayerProvider"
 import QueryProvider from "@/components/providers/QueryProvider"
 import "./globals.css"
 
@@ -40,7 +41,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="outfit-root" style={{ margin: 0, padding: 0 }}>
         <QueryProvider>
           <AuthProvider>
-            <ToastProvider>{children}</ToastProvider>
+            <ToastProvider>
+              <AudioPlayerProvider>{children}</AudioPlayerProvider>
+            </ToastProvider>
           </AuthProvider>
         </QueryProvider>
       </body>

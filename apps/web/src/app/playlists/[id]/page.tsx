@@ -1,8 +1,8 @@
 "use client"
 
-import React, { useEffect, useRef, useState } from "react"
+import React, { useEffect, useState } from "react"
 import Link from "next/link"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import {
   ArrowLeft,
   Compass,
@@ -12,18 +12,20 @@ import {
   Moon,
   Pause,
   Play,
+  Share2,
   Sparkles,
   Sun,
   Trash2,
   Users,
 } from "lucide-react"
 import { NotchNav, type NotchItemData } from "@/components/ui/adaptive-notch-navigation-bar"
+import EmptyState from "@/components/ui/EmptyState"
 import RequireAuth from "@/components/auth/RequireAuth"
 import GradualBlur from "@/components/ui/GradualBlur"
 import SwipeRow from "@/components/ui/SwipeRow"
 import { useAuth } from "@/hooks/useAuth"
+import { useAudioPlayer } from "@/components/player/AudioPlayerProvider"
 import {
-  SEED_PLAYLISTS,
   subscribePlaylists,
   upsertPlaylist,
   type PlaylistTrack,
@@ -40,12 +42,12 @@ const NAV_ITEMS: NotchItemData[] = [
 
 export default function PlaylistDetailPage() {
   const params = useParams<{ id: string }>()
+  const router = useRouter()
   const { user } = useAuth()
   const [dark, setDark] = useState(true)
-  const [playlist, setPlaylist] = useState<VaultPlaylist>(SEED_PLAYLISTS[0])
-  const [playingTrackId, setPlayingTrackId] = useState<string | null>(null)
+  const [playlist, setPlaylist] = useState<VaultPlaylist | null>(null)
   const [toast, setToast] = useState<string | null>(null)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const { toggleTrack, isActive } = useAudioPlayer()
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -57,56 +59,23 @@ export default function PlaylistDetailPage() {
 
   useEffect(() => {
     const unsub = subscribePlaylists(user?.uid, (list) => {
-      const found = list.find((p) => p.id === params.id) || list[0] || SEED_PLAYLISTS[0]
+      const found = list.find((p) => p.id === params.id) ?? null
       setPlaylist(found)
     })
     return () => {
       unsub()
-      if (audioRef.current) {
-        audioRef.current.pause()
-        audioRef.current = null
-      }
     }
   }, [user?.uid, params.id])
 
-  const handleTogglePlayTrack = async (track: PlaylistTrack) => {
-    if (playingTrackId === track.id) {
-      audioRef.current?.pause()
-      setPlayingTrackId(null)
-      return
-    }
-
-    let previewUrl = track.previewUrl
-    if (!previewUrl) {
-      try {
-        const res = await fetch(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(`${track.title} ${track.artist}`)}&media=music&entity=song&limit=1`,
-        )
-        if (res.ok) {
-          const data = (await res.json()) as {
-            results?: Array<{ previewUrl?: string }>
-          }
-          previewUrl = data.results?.[0]?.previewUrl
-        }
-      } catch {}
-    }
-
-    if (audioRef.current) {
-      audioRef.current.pause()
-      audioRef.current = null
-    }
-
-    if (previewUrl) {
-      const audio = new Audio(previewUrl)
-      audio.onended = () => setPlayingTrackId(null)
-      audioRef.current = audio
-      void audio.play().catch(() => {})
-      setPlayingTrackId(track.id)
-      notify(`▶ Playing preview: "${track.title}"`)
-    } else {
-      setPlayingTrackId(track.id)
-      notify(`▶ Playing "${track.title}"`)
-    }
+  const handleTogglePlayTrack = (track: PlaylistTrack) => {
+    toggleTrack({
+      id: track.id,
+      title: track.title,
+      artist: track.artist,
+      coverUrl: track.coverUrl,
+      duration: track.duration,
+      previewUrl: track.previewUrl,
+    })
   }
 
   const toggleTheme = () => {
@@ -126,13 +95,10 @@ export default function PlaylistDetailPage() {
   }
 
   const handleRemoveTrack = (trackId: string) => {
+    if (!playlist) return
     const nextTracks = playlist.tracks.filter((t) => t.id !== trackId)
     const updated = { ...playlist, tracks: nextTracks }
     setPlaylist(updated)
-    if (playingTrackId === trackId) {
-      audioRef.current?.pause()
-      setPlayingTrackId(null)
-    }
     void upsertPlaylist(user?.uid, updated)
     notify("Removed track from playlist")
   }
@@ -161,6 +127,36 @@ export default function PlaylistDetailPage() {
     </div>
   )
 
+  const handleCopyTracklist = async () => {
+    if (!playlist) return
+    const lines = [
+      `${playlist.name} - Media Graph playlist`,
+      ...playlist.tracks.map((t, i) => `${i + 1}. ${t.title} - ${t.artist}`),
+    ]
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"))
+      notify(`Copied "${playlist.name}" tracklist to clipboard`)
+    } catch {
+      notify("Clipboard unavailable in this browser")
+    }
+  }
+
+  if (!playlist) {
+    return (
+      <RequireAuth requireOnboarding>
+        <div className="min-h-dvh w-full bg-background flex items-center justify-center p-4">
+          <EmptyState
+            icon={<ListMusic className="size-5" />}
+            title="Playlist not found"
+            description="It may have been cleared from this device."
+            actionLabel="Back to Dashboard"
+            onAction={() => router.push("/dashboard")}
+          />
+        </div>
+      </RequireAuth>
+    )
+  }
+
   return (
     <RequireAuth requireOnboarding>
     <NotchNav
@@ -184,17 +180,18 @@ export default function PlaylistDetailPage() {
 
           <button
             type="button"
-            onClick={() => notify(`Exported "${playlist.name}" to Spotify & Apple Music`)}
-            className="h-9 px-4 rounded-full bg-foreground text-background text-xs font-semibold cursor-pointer hover:opacity-90"
+            onClick={() => void handleCopyTracklist()}
+            className="h-9 px-4 rounded-full bg-foreground text-background text-xs font-semibold cursor-pointer hover:opacity-90 inline-flex items-center gap-1.5"
           >
-            Export Playlist
+            <Share2 className="size-3.5" />
+            Copy Tracklist
           </button>
         </div>
 
         {/* Hero Banner with GradualBlur */}
         <div className="relative h-72 sm:h-96 md:h-[480px] shrink-0 rounded-[28px] overflow-hidden bg-zinc-900 shadow-md">
           <img
-            src={playlist.tracks[0]?.coverUrl || SEED_PLAYLISTS[0].tracks[0].coverUrl}
+            src={playlist.tracks[0]?.coverUrl || ""}
             alt={playlist.name}
             className="absolute inset-0 w-full h-full object-cover"
           />
@@ -222,7 +219,7 @@ export default function PlaylistDetailPage() {
         {/* Swipable Tracklist */}
         <div className="flex flex-col">
           {playlist.tracks.map((tr, idx) => {
-            const isPlaying = playingTrackId === tr.id
+            const isPlaying = isActive(tr.id)
             return (
               <SwipeRow
                 key={tr.id}
@@ -264,7 +261,7 @@ export default function PlaylistDetailPage() {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation()
-                        void handleTogglePlayTrack(tr)
+                        handleTogglePlayTrack(tr)
                       }}
                       className="size-8 rounded-full bg-foreground text-background flex items-center justify-center cursor-pointer"
                     >
