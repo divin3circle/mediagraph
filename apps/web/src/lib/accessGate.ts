@@ -7,23 +7,30 @@ export interface AccessConfig {
   openSignups: boolean
   /** Lowercased emails admitted while openSignups is false. */
   allowedEmails: string[]
+  /** Lowercased emails with admin rights (waitlist panel, access config). */
+  adminEmails: string[]
 }
 
 const CONFIG_PATH = "config/access"
-const CLOSED_DEFAULT: AccessConfig = { openSignups: false, allowedEmails: [] }
+const CLOSED_DEFAULT: AccessConfig = {
+  openSignups: false,
+  allowedEmails: [],
+  adminEmails: [],
+}
 
 export async function getAccessConfig(db?: Firestore | null): Promise<AccessConfig> {
   const database = db ?? getFirebaseServices().db
-  if (!database) return { openSignups: true, allowedEmails: [] }
+  if (!database) return { openSignups: true, allowedEmails: [], adminEmails: [] }
   try {
     const snap = await getDoc(doc(database, CONFIG_PATH))
     if (!snap.exists()) return CLOSED_DEFAULT
     const data = snap.data()
+    const toLowerList = (v: unknown): string[] =>
+      Array.isArray(v) ? v.map((e: unknown) => String(e).toLowerCase()) : []
     return {
       openSignups: data.openSignups === true,
-      allowedEmails: Array.isArray(data.allowedEmails)
-        ? data.allowedEmails.map((e: unknown) => String(e).toLowerCase())
-        : [],
+      allowedEmails: toLowerList(data.allowedEmails),
+      adminEmails: toLowerList(data.adminEmails),
     }
   } catch {
     return CLOSED_DEFAULT
@@ -33,7 +40,10 @@ export async function getAccessConfig(db?: Firestore | null): Promise<AccessConf
 export function isEmailAllowed(config: AccessConfig, email: string | null | undefined): boolean {
   if (config.openSignups) return true
   const normalized = (email ?? "").toLowerCase()
-  return normalized.length > 0 && config.allowedEmails.includes(normalized)
+  return (
+    normalized.length > 0 &&
+    (config.allowedEmails.includes(normalized) || config.adminEmails.includes(normalized))
+  )
 }
 
 async function joinWaitlistIfNew(email: string, displayName: string): Promise<void> {

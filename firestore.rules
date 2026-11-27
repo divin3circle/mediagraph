@@ -10,26 +10,43 @@ service cloud.firestore {
     // fails closed so unknown signups cannot use the app until admitted.
     function hasAccess() {
       return request.auth != null && (
-        get(/databases/$(database)/documents/config/access).data.openSignups == true
+        isAdmin()
+        || get(/databases/$(database)/documents/config/access).data.openSignups == true
         || request.auth.token.email.toLowerCase()
              in get(/databases/$(database)/documents/config/access).data.allowedEmails
       );
     }
 
-    // Beta access config: owner-maintained via console. Readable by any
-    // signed-in account so the client can evaluate its own access.
+    function isAdmin() {
+      return request.auth != null && (
+        request.auth.token.email.toLowerCase()
+          in get(/databases/$(database)/documents/config/access).data.adminEmails
+      );
+    }
+
+    // Beta access config: readable by any signed-in account (clients evaluate
+    // their own access); writable only by admins, who cannot modify the
+    // adminEmails list itself (that stays console-only).
     match /config/access {
       allow read: if isSignedIn();
-      allow write: if false;
+      allow create: if false;
+      allow update: if isAdmin()
+        && request.resource.data.adminEmails == resource.data.adminEmails
+        && request.resource.data.allowedEmails is list
+        && request.resource.data.openSignups is bool;
     }
 
     // Waitlist: a signup queues itself once, with its own auth email only.
+    // Admins can list entries, mark admissions, and clean up.
     match /waitlist/{email} {
       allow create: if isSignedIn()
         && request.auth.token.email.toLowerCase() == email
         && request.resource.data.email == email
         && request.resource.data.keys().hasOnly(['email', 'displayName', 'createdAt']);
-      allow read, update, delete: if false;
+      allow read: if isAdmin();
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['admittedAt']);
+      allow delete: if isAdmin();
     }
 
     // User profile, library & playlists: strict owner-only access, and only
