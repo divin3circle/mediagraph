@@ -1,9 +1,10 @@
 "use client"
 
 import React from "react"
-import { Clock, LogOut, Mail, Sparkles } from "lucide-react"
+import { Clock, LogOut, Mail } from "lucide-react"
 import { useAuth } from "@/hooks/useAuth"
 import Ribbon from "@/components/ui/ribbon"
+import Image from "next/image"
 
 export default function WaitlistScreen() {
   const { user, profile, signOut } = useAuth()
@@ -12,15 +13,21 @@ export default function WaitlistScreen() {
   return (
     <div className="min-h-dvh w-full bg-background text-foreground flex items-center justify-center p-4">
       <div className="w-full max-w-md rounded-[28px] border border-border bg-card p-8 text-center shadow-md">
-        <div className="mx-auto size-12 rounded-2xl bg-[#10b981]/10 border border-[#10b981]/30 flex items-center justify-center">
-          <Sparkles className="size-5 text-[#10b981]" />
+        <div className="flex items-center justify-center w-full">
+          <Image
+            alt="Media Graph beta waitlist"
+            src="/waitlist.png"
+            width={1920}
+            height={1077}
+            className="w-full max-w-xs h-auto rounded-2xl"
+            priority
+          />
         </div>
-
         <h1 className="mt-5 text-xl font-semibold tracking-tight">
           You are on the list
         </h1>
         <p className="mt-2 text-[13px] text-muted-foreground leading-relaxed">
-          Media Graph is in a closed friends-and-family beta. Your spot is
+          Media Graph is in a closed beta state. Your spot is
           saved and access opens as invites go out - no action needed.
         </p>
 
